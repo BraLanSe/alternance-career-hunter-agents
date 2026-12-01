@@ -1,0 +1,107 @@
+{
+  "identity": {
+    "first_name": "Alex",
+    "last_name": "Martin",
+    "full_name": "Alex Martin",
+    "email": "alex.martin.alternance@example.com",
+    "phone": "+33 6 00 00 00 00",
+    "location": "Île-de-France (75 / 92 / 91)",
+    "city": "Paris",
+    "postal_code": "75013",
+    "linkedin": "https://www.linkedin.com/in/alex-martin-ingenieur",
+    "github": "https://github.com/alex-martin-dev",
+    "age": 22,
+    "work_authorization": "Citoyen UE — Éligible contrat d'apprentissage 24-36 mois"
+  },
+  "target": {
+    "title": "Apprenti Ingénieur — Cybersécurité, Cloud/Infrastructure, Systèmes Embarqués, Data Engineering ou Smart Grids",
+    "contract_type": "Alternance (Contrat d'apprentissage)",
+    "duration_months": "24 à 36 mois (2 à 3 ans)",
+    "start_date": "Septembre 2027",
+    "rhythm": "Rythme école d'ingénieurs (ex. 1 mois / 1 mois ou 2 semaines / 2 semaines)",
+    "region": "Île-de-France uniquement (75, 77, 78, 91, 92, 93, 94, 95)",
+    "domains": [
+      "Cybersécurité",
+      "Cloud & Infrastructure Réseau",
+      "Systèmes Embarqués",
+      "Data Engineering",
+      "Énergie / Smart Grids"
+    ]
+  },
+  "summary": "Diplômé d'un BUT Informatique (Bac+3) intégrant un cycle d'ingénieur en apprentissage à la rentrée de septembre 2027 (2 à 3 ans). Solide expérience terrain en support IT N1 / On-Field sur site critique (gestion d'incidents, Active Directory, réseaux, PowerShell) complétée par un stage de développement backend Java/Spring Boot/PostgreSQL/Docker et des projets avancés en IA locale, automatisation Linux et sécurité des systèmes.",
+  "education": [
+    {
+      "degree": "Cycle Ingénieur Informatique, Systèmes & Réseaux (en alternance)",
+      "school": "École d'Ingénieurs CTI (Île-de-France)",
+      "period": "2027 - 2030 (Rentrée Septembre 2027)",
+      "details": "Spécialisation Systèmes Critiques, Cybersécurité, Cloud & Infrastructure / Data"
+    },
+    {
+      "degree": "BUT Informatique (Bac+3 — Parcours Réalisation & Déploiement d'Applications Sécurisées)",
+      "school": "IUT d'Île-de-France",
+      "period": "2024 - 2027",
+      "details": "Architecture logicielle, Administration Linux, Réseaux TCP/IP, Bases de données SQL/NoSQL, Systèmes & Virtualisation, Sécurité applicative"
+    }
+  ],
+  "experiences": [
+    {
+      "role": "Technicien Support IT N1 & On-Field — Environnement Site Critique",
+      "company": "Site Industriel / Opérateur Critique (Île-de-France)",
+      "period": "2025 - 2026",
+      "highlights": [
+        "Maintien en condition opérationnelle (MCO) des postes, serveurs locaux et équipements réseau sur un site à haute exigence de disponibilité et de sécurité.",
+        "Gestion des incidents N1/N2 via ITSM (ServiceNow/GLPI), respect strict des SLA et escalade structurée vers les équipes SOC et Infrastructure.",
+        "Administration Active Directory, gestion des habilitations (moindre privilège), déploiement automatisé de postes et scripts PowerShell de diagnostic.",
+        "Interventions matérielles On-Field, brassage réseau, VLAN, Wi-Fi industriel et sensibilisation des utilisateurs aux bonnes pratiques cyber."
+      ],
+      "tags": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Énergie / Smart Grids", "Systèmes Embarqués"]
+    },
+    {
+      "role": "Développeur Backend Java / Spring Boot (Stage)",
+      "company": "Éditeur Logiciel Industriel",
+      "period": "2025 (12 semaines)",
+      "highlights": [
+        "Conception et développement de microservices REST en Java 21 / Spring Boot 3 avec persistance PostgreSQL et optimisation de requêtes SQL.",
+        "Conteneurisation complète des services avec Docker / Docker Compose et mise en place de pipelines CI/CD automatisés (GitLab CI, tests unitaires JUnit).",
+        "Implémentation de mécanismes d'authentification JWT/OAuth2, journalisation structurée et supervision applicative (Prometheus/Grafana)."
+      ],
+      "tags": ["Data Engineering", "Cloud & Infrastructure Réseau", "Cybersécurité"]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Plateforme Multi-Agents IA Locale & Automatisation (Python / Ollama / Docker)",
+      "highlights": [
+        "Orchestration d'agents autonomes avec LangGraph et LLM locaux (Ollama) pour l'analyse documentaire, le filtrage NLP et l'automatisation Playwright.",
+        "Stockage structuré SQLite/PostgreSQL, API FastAPI sécurisée et déploiement conteneurisé."
+      ],
+      "tags": ["Data Engineering", "Cybersécurité", "Cloud & Infrastructure Réseau"]
+    },
+    {
+      "name": "Boîte à outils d'Administration & Durcissement Linux / PowerShell",
+      "highlights": [
+        "Scripts PowerShell et Bash d'audit de configuration, collecte de journaux système, durcissement SSH/pare-feu (UFW/nftables) et détection d'anomalies.",
+        "Déploiement d'un lab réseau virtuel (VLAN, WireGuard VPN, SIEM Wazuh) pour simuler des scénarios de détection d'intrusion."
+      ],
+      "tags": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Systèmes Embarqués", "Énergie / Smart Grids"]
+    },
+    {
+      "name": "Télémétrie & Supervision IoT / Capteurs Temps Réel (Python / MQTT / C / Linux Embarqué)",
+      "highlights": [
+        "Collecte de métriques énergétiques sur Raspberry Pi / microcontrôleurs via MQTT et Modbus TCP, ingestion vers PostgreSQL/TimescaleDB.",
+        "Tableaux de bord temps réel et alertes de dérive de consommation pour cas d'usage Smart Grids."
+      ],
+      "tags": ["Systèmes Embarqués", "Énergie / Smart Grids", "Data Engineering"]
+    }
+  ],
+  "skills": {
+    "cybersecurity": ["SIEM (Wazuh)", "Durcissement Linux/Windows", "Active Directory & IAM", "Analyse de logs", "OWASP", "VPN / WireGuard", "ISO 27001 / Bonnes pratiques ANSSI"],
+    "cloud_infra": ["Linux (Debian/Ubuntu/RHEL)", "Docker & Docker Compose", "Kubernetes (notions)", "Réseaux TCP/IP, DNS, DHCP, VLAN", "CI/CD (GitLab CI / GitHub Actions)", "PowerShell & Bash", "Terraform (bases)", "Prometheus / Grafana"],
+    "data_backend": ["Python 3.12", "Java 21 / Spring Boot", "PostgreSQL / SQL", "FastAPI", "ETL & Pipelines de données", "Pandas", "Docker", "Git"],
+    "embedded_energy": ["Linux Embarqué", "C / C++ (bases)", "MQTT / Modbus TCP", "Supervision temps réel", "Systèmes critiques & SCADA (notions)", "Télémétrie IoT"]
+  },
+  "languages": [
+    "Français : Langue maternelle",
+    "Anglais : Technique courant (B2/C1 — documentation, ticketing international)"
+  ]
+}

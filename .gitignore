@@ -1,0 +1,63 @@
+# =============================================================================
+# Strict Security & Privacy Exclusions (NEVER commit personal data or secrets)
+# =============================================================================
+.env
+.env.*
+!.env.example
+
+credentials.json
+token.json
+*client_secret*.json
+!credentials.example.json
+
+# Personal profile & generated candidate resumes
+data/master_profile.json
+output/*.pdf
+output/*.docx
+output/*.html
+!output/.gitkeep
+
+# Local databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node.js / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env.local
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
+frontend/npm-debug.log*
+frontend/yarn-error.log*
+frontend/pnpm-debug.log*
+
+# Playwright / Browser state
+playwright-report/
+test-results/
+.playwright-profile/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,319 @@
+"""FastAPI backend exposing multi-agent triggers, applications tracking, KPIs, CV PDF download, and ESN blacklist API."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.agents.graph import CareerHunterOrchestrator
+from app.config import IDF_DEPARTMENTS, TARGET_DOMAINS, get_settings
+from app.database import (
+    Application,
+    ApplicationStatus,
+    get_db,
+    get_recent_logs,
+    get_session_factory,
+    init_db,
+    log_agent_event,
+)
+from app.filters import AntiESNFilter
+from app.llm import LocalLLMClient
+from app.scheduler import start_scheduler, stop_scheduler
+
+
+class RunAgentRequest(BaseModel):
+    mode: str | None = None
+
+
+class BlacklistUpdateRequest(BaseModel):
+    blacklisted_companies: list[str] | None = None
+    prestation_phrases: list[str] | None = None
+    whitelist_final_clients: list[str] | None = None
+
+
+class BlacklistItemRequest(BaseModel):
+    company: str
+
+
+class ManualConfirmRequest(BaseModel):
+    note: str | None = None
+
+
+def _bootstrap_demo_data_if_empty() -> None:
+    """In demo mode, pre-populate an initial cycle if applications.db is completely empty so the dashboard is immediately alive."""
+    cfg = get_settings()
+    if cfg.app_mode.lower() != "demo":
+        return
+    factory = get_session_factory()
+    db = factory()
+    try:
+        existing = db.execute(select(Application).limit(1)).scalar_one_or_none()
+        if existing is None:
+            orchestrator = CareerHunterOrchestrator(cfg)
+            orchestrator.run_hunt_pipeline(db, mode="demo")
+            orchestrator.run_mail_sync_pipeline(db, mode="demo")
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    _bootstrap_demo_data_if_empty()
+    start_scheduler()
+    yield
+    stop_scheduler()
+
+
+settings = get_settings()
+app = FastAPI(
+    title="Alternance Career Hunter — Multi-Agent Platform",
+    description="Autonomous multi-agent system for engineering apprenticeships in Île-de-France (Zero ESN)",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, Any]:
+    cfg = get_settings()
+    llm = LocalLLMClient(cfg)
+    orchestrator = CareerHunterOrchestrator(cfg)
+    return {
+        "status": "ok",
+        "mode": cfg.app_mode,
+        "ollama_model": cfg.ollama_model,
+        "ollama_online": llm.is_available(force_check=True),
+        "gmail_configured": orchestrator.mail_tracker.has_gmail_credentials(),
+        "idf_departments": IDF_DEPARTMENTS,
+        "target_domains": TARGET_DOMAINS,
+    }
+
+
+@app.get("/api/kpis")
+def get_kpis(db: Session = Depends(get_db)) -> dict[str, Any]:
+    apps = db.execute(select(Application)).scalars().all()
+    sent_statuses = {
+        ApplicationStatus.POSTULE_AUTO.value,
+        ApplicationStatus.ACTION_REQUIRED.value,
+        ApplicationStatus.ACCUSE_RECEPTION.value,
+        ApplicationStatus.ENTRETIEN_POSITIF.value,
+        ApplicationStatus.REFUS.value,
+        ApplicationStatus.RELANCE_REQUISE.value,
+    }
+    sent_apps = [a for a in apps if a.status in sent_statuses]
+    total_sent = len(sent_apps)
+    interviews = sum(1 for a in apps if a.status == ApplicationStatus.ENTRETIEN_POSITIF.value)
+    action_required = sum(1 for a in apps if a.status == ApplicationStatus.ACTION_REQUIRED.value)
+    refusals = sum(1 for a in apps if a.status == ApplicationStatus.REFUS.value)
+    followups = sum(1 for a in apps if a.status == ApplicationStatus.RELANCE_REQUISE.value)
+    positive_rate = round((interviews / total_sent) * 100, 1) if total_sent > 0 else 0.0
+    avg_salary = (
+        round(sum(a.salary_monthly_gross for a in apps) / len(apps), 0) if apps else 0.0
+    )
+
+    return {
+        "total_applications": len(apps),
+        "total_sent": total_sent,
+        "positive_rate_pct": positive_rate,
+        "interviews_count": interviews,
+        "action_required_count": action_required,
+        "refusals_count": refusals,
+        "followups_count": followups,
+        "average_monthly_gross_eur": avg_salary,
+    }
+
+
+@app.get("/api/applications")
+def list_applications(
+    status: str | None = Query(default=None),
+    department: str | None = Query(default=None),
+    domain: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    stmt = select(Application)
+    if status and status != "ALL":
+        stmt = stmt.where(Application.status == status)
+    if department and department != "ALL":
+        stmt = stmt.where(Application.department_code == department)
+    if domain and domain != "ALL":
+        stmt = stmt.where(Application.domain == domain)
+
+    rows = db.execute(stmt.order_by(Application.priority_alert.desc(), Application.id.desc())).scalars().all()
+    if search:
+        q = search.lower().strip()
+        rows = [
+            r
+            for r in rows
+            if q in r.company.lower()
+            or q in r.title.lower()
+            or q in r.city.lower()
+            or q in r.domain.lower()
+        ]
+    return [r.to_dict() for r in rows]
+
+
+@app.get("/api/applications/{app_id}")
+def get_application(app_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = db.get(Application, app_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Candidature introuvable.")
+    return row.to_dict()
+
+
+@app.get("/api/applications/{app_id}/cv")
+def download_tailored_cv(app_id: int, db: Session = Depends(get_db)) -> FileResponse:
+    row = db.get(Application, app_id)
+    if not row or not row.cv_pdf_path:
+        raise HTTPException(status_code=404, detail="CV PDF non généré pour cette offre.")
+    pdf_path = Path(row.cv_pdf_path)
+    if not pdf_path.exists():
+        # Regenerate on the fly if file was cleaned
+        orchestrator = CareerHunterOrchestrator()
+        orchestrator.tailor.tailor_application(db, row)
+        pdf_path = Path(row.cv_pdf_path or "")
+    if not pdf_path.exists():
+        raise HTTPException(status_code=404, detail="Fichier CV PDF introuvable.")
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename=pdf_path.name,
+    )
+
+
+@app.post("/api/applications/{app_id}/confirm-manual")
+def confirm_manual_application(
+    app_id: int,
+    payload: ManualConfirmRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Marks an ACTION_REQUIRED task as manually submitted by the user after 1-click browser validation."""
+    row = db.get(Application, app_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Candidature introuvable.")
+    row.status = ApplicationStatus.POSTULE_AUTO.value
+    row.action_required_reason = None
+    row.applied_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    note = f" ({payload.note})" if payload and payload.note else ""
+    log_agent_event(
+        db,
+        "Agent_Applier",
+        f"[VALIDÉ PAR CANDIDAT] Candidature confirmée pour {row.company}{note}.",
+        level="SUCCESS",
+    )
+    return row.to_dict()
+
+
+@app.post("/api/agents/hunt")
+def trigger_hunt_cycle(
+    payload: RunAgentRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    orchestrator = CareerHunterOrchestrator()
+    mode = payload.mode if payload else None
+    result = orchestrator.run_hunt_pipeline(db, mode=mode)
+    return {"ok": True, "pipeline": "Scout -> Tailor -> Applier", "result": result}
+
+
+@app.post("/api/agents/mail-sync")
+def trigger_mail_sync(
+    payload: RunAgentRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    orchestrator = CareerHunterOrchestrator()
+    mode = payload.mode if payload else None
+    result = orchestrator.run_mail_sync_pipeline(db, mode=mode)
+    return {"ok": True, "pipeline": "MailTracker -> Coach", "result": result}
+
+
+@app.post("/api/agents/coach/{app_id}")
+def trigger_coach_for_application(app_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = db.get(Application, app_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Candidature introuvable.")
+    orchestrator = CareerHunterOrchestrator()
+    prep = orchestrator.coach.generate_prep(db, row)
+    return {"ok": True, "application_id": app_id, "interview_prep": prep}
+
+
+@app.get("/api/blacklist")
+def get_blacklist() -> dict[str, list[str]]:
+    anti_esn = AntiESNFilter(use_llm=False)
+    return anti_esn.get_config()
+
+
+@app.put("/api/blacklist")
+def update_blacklist(
+    payload: BlacklistUpdateRequest, db: Session = Depends(get_db)
+) -> dict[str, list[str]]:
+    anti_esn = AntiESNFilter(use_llm=False)
+    updated = anti_esn.save_config(
+        blacklisted_companies=payload.blacklisted_companies,
+        prestation_phrases=payload.prestation_phrases,
+        whitelist_final_clients=payload.whitelist_final_clients,
+    )
+    log_agent_event(
+        db,
+        "AntiESN_Config",
+        f"Liste noire ESN mise à jour ({len(updated['blacklisted_companies'])} entreprises bloquées, {len(updated['prestation_phrases'])} marqueurs de prestation).",
+        level="INFO",
+    )
+    return updated
+
+
+@app.post("/api/blacklist/company")
+def add_blacklist_company(
+    payload: BlacklistItemRequest, db: Session = Depends(get_db)
+) -> dict[str, list[str]]:
+    anti_esn = AntiESNFilter(use_llm=False)
+    updated = anti_esn.add_blacklisted_company(payload.company)
+    log_agent_event(
+        db,
+        "AntiESN_Config",
+        f"Entreprise ajoutée à la liste noire ESN : {payload.company}",
+        level="WARN",
+    )
+    return updated
+
+
+@app.delete("/api/blacklist/company/{company_name}")
+def delete_blacklist_company(
+    company_name: str, db: Session = Depends(get_db)
+) -> dict[str, list[str]]:
+    anti_esn = AntiESNFilter(use_llm=False)
+    updated = anti_esn.remove_blacklisted_company(company_name)
+    log_agent_event(
+        db,
+        "AntiESN_Config",
+        f"Entreprise retirée de la liste noire ESN : {company_name}",
+        level="INFO",
+    )
+    return updated
+
+
+@app.get("/api/logs")
+def list_logs(
+    limit: int = Query(default=80, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return get_recent_logs(db, limit=limit)

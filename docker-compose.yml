@@ -1,0 +1,54 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ach-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ach-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_MODE=${APP_MODE:-demo}
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
+      - DATABASE_PATH=/workspace/applications.db
+      - MASTER_PROFILE_PATH=/workspace/data/master_profile.json
+      - MASTER_PROFILE_FALLBACK_PATH=/workspace/data/master_profile.example.json
+      - ESN_BLACKLIST_PATH=/workspace/data/esn_blacklist.json
+      - OUTPUT_DIR=/workspace/output
+      - GMAIL_CREDENTIALS_PATH=/workspace/credentials.json
+      - GMAIL_TOKEN_PATH=/workspace/token.json
+      - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+    volumes:
+      - ./data:/workspace/data
+      - ./output:/workspace/output
+      - ./applications.db:/workspace/applications.db
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        - NEXT_PUBLIC_API_URL=http://localhost:8000
+    container_name: ach-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

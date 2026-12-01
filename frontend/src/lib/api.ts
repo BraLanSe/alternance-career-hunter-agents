@@ -1,0 +1,210 @@
+export interface InterviewQA {
+  question: string;
+  expected_answer: string;
+}
+
+export interface InterviewPrep {
+  generated_by?: string;
+  company_overview: string;
+  role_technical_stakes: string[];
+  pitch_30s?: string;
+  technical_questions: InterviewQA[];
+  recruiter_questions: string[];
+}
+
+export interface ApplicationItem {
+  id: number;
+  external_id: string;
+  company: string;
+  company_badge: string;
+  sector: string;
+  title: string;
+  domain: string;
+  city: string;
+  department_code: string;
+  department_name: string;
+  salary_monthly_gross: number;
+  salary_annual_gross: number;
+  salary_is_estimated: boolean;
+  salary_note: string;
+  source_portal: string;
+  ats_type: string;
+  offer_url: string;
+  description: string;
+  status: string;
+  action_required_reason: string | null;
+  cv_pdf_path: string | null;
+  has_cv: boolean;
+  cover_letter: string | null;
+  applied_at: string | null;
+  last_email_at: string | null;
+  last_email_subject: string | null;
+  last_email_summary: string | null;
+  followup_draft_id: string | null;
+  followup_draft_body: string | null;
+  interview_prep: InterviewPrep | null;
+  has_interview_prep: boolean;
+  priority_alert: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface KpiSummary {
+  total_applications: number;
+  total_sent: number;
+  positive_rate_pct: number;
+  interviews_count: number;
+  action_required_count: number;
+  refusals_count: number;
+  followups_count: number;
+  average_monthly_gross_eur: number;
+}
+
+export interface AgentLogEntry {
+  id: number;
+  agent_name: string;
+  level: string;
+  message: string;
+  created_at: string | null;
+}
+
+export interface BlacklistConfig {
+  blacklisted_companies: string[];
+  prestation_phrases: string[];
+  whitelist_final_clients: string[];
+}
+
+export interface HealthInfo {
+  status: string;
+  mode: string;
+  ollama_model: string;
+  ollama_online: boolean;
+  gmail_configured: boolean;
+}
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`API ${res.status}: ${text || res.statusText}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getHealth: () => apiFetch<HealthInfo>("/api/health"),
+  getKpis: () => apiFetch<KpiSummary>("/api/kpis"),
+  getApplications: (params?: {
+    status?: string;
+    department?: string;
+    domain?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params?.department && params.department !== "ALL") qs.set("department", params.department);
+    if (params?.domain && params.domain !== "ALL") qs.set("domain", params.domain);
+    if (params?.search?.trim()) qs.set("search", params.search.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<ApplicationItem[]>(`/api/applications${suffix}`);
+  },
+  runHunt: (mode?: string) =>
+    apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/hunt", {
+      method: "POST",
+      body: JSON.stringify(mode ? { mode } : {}),
+    }),
+  syncMail: (mode?: string) =>
+    apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/mail-sync", {
+      method: "POST",
+      body: JSON.stringify(mode ? { mode } : {}),
+    }),
+  generateCoach: (appId: number) =>
+    apiFetch<{ ok: boolean; interview_prep: InterviewPrep }>(`/api/agents/coach/${appId}`, {
+      method: "POST",
+    }),
+  confirmManual: (appId: number) =>
+    apiFetch<ApplicationItem>(`/api/applications/${appId}/confirm-manual`, {
+      method: "POST",
+      body: JSON.stringify({ note: "Validation 1-clic depuis le dashboard" }),
+    }),
+  getLogs: (limit = 80) => apiFetch<AgentLogEntry[]>(`/api/logs?limit=${limit}`),
+  getBlacklist: () => apiFetch<BlacklistConfig>("/api/blacklist"),
+  addBlacklistedCompany: (company: string) =>
+    apiFetch<BlacklistConfig>("/api/blacklist/company", {
+      method: "POST",
+      body: JSON.stringify({ company }),
+    }),
+  removeBlacklistedCompany: (company: string) =>
+    apiFetch<BlacklistConfig>(`/api/blacklist/company/${encodeURIComponent(company)}`, {
+      method: "DELETE",
+    }),
+  getCvDownloadUrl: (appId: number) => `${API_BASE}/api/applications/${appId}/cv`,
+};
+
+export const IDF_DEPARTMENTS: { code: string; name: string }[] = [
+  { code: "75", name: "75 — Paris" },
+  { code: "77", name: "77 — Seine-et-Marne" },
+  { code: "78", name: "78 — Yvelines" },
+  { code: "91", name: "91 — Essonne" },
+  { code: "92", name: "92 — Hauts-de-Seine" },
+  { code: "93", name: "93 — Seine-Saint-Denis" },
+  { code: "94", name: "94 — Val-de-Marne" },
+  { code: "95", name: "95 — Val-d'Oise" },
+];
+
+export const TARGET_DOMAINS: string[] = [
+  "Cybersécurité",
+  "Cloud & Infrastructure Réseau",
+  "Systèmes Embarqués",
+  "Data Engineering",
+  "Énergie / Smart Grids",
+];
+
+export const STATUS_META: Record<
+  string,
+  { label: string; badgeClass: string }
+> = {
+  ENTRETIEN_POSITIF: {
+    label: "Entretien / Positif",
+    badgeClass:
+      "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 ring-1 ring-emerald-500/20",
+  },
+  POSTULE_AUTO: {
+    label: "Postulé auto",
+    badgeClass: "bg-blue-500/15 text-blue-300 border border-blue-500/35",
+  },
+  ACTION_REQUIRED: {
+    label: "Action requise",
+    badgeClass: "bg-amber-500/15 text-amber-300 border border-amber-500/40",
+  },
+  ACCUSE_RECEPTION: {
+    label: "Accusé reçu",
+    badgeClass: "bg-sky-500/15 text-sky-300 border border-sky-500/35",
+  },
+  RELANCE_REQUISE: {
+    label: "Relance requise",
+    badgeClass: "bg-violet-500/15 text-violet-300 border border-violet-500/40",
+  },
+  REFUS: {
+    label: "Refus",
+    badgeClass: "bg-rose-500/15 text-rose-300 border border-rose-500/35",
+  },
+  TAILORED: {
+    label: "CV prêt",
+    badgeClass: "bg-slate-700/60 text-slate-300 border border-slate-600",
+  },
+  DISCOVERED: {
+    label: "Détectée",
+    badgeClass: "bg-slate-800 text-slate-400 border border-slate-700",
+  },
+};

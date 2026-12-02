@@ -59,6 +59,12 @@ class ManualConfirmRequest(BaseModel):
     note: str | None = None
 
 
+class DirectSendEmailRequest(BaseModel):
+    to_email: str
+    subject: str | None = None
+    body: str | None = None
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Strictly initializes schema only — NEVER seeds mock/demo data!
@@ -227,6 +233,55 @@ def download_tailored_cv(app_id: int, db: Session = Depends(get_db)) -> FileResp
         media_type="application/pdf",
         filename=pdf_path.name,
     )
+
+
+@app.post("/api/applications/{app_id}/send-email")
+def send_application_by_gmail(
+    app_id: int,
+    payload: DirectSendEmailRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Send an application (offer or spontaneous) directly to a verified recruiter email via Gmail API
+    (`gmail.send` scope) with the ATS-optimized PDF CV attached, enforcing anti-duplicate & daily cap.
+    """
+    row = db.get(Application, app_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Candidature introuvable.")
+    to_email = payload.to_email.strip()
+    if "@" not in to_email or "." not in to_email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Adresse email destinataire invalide.")
+
+    orchestrator = CareerHunterOrchestrator()
+    if not row.cv_pdf_path or not Path(row.cv_pdf_path).exists():
+        orchestrator.tailor.tailor_application(db, row)
+
+    profile = orchestrator.tailor.get_source_cv()
+    full_name = profile.identity.get("full_name", "Candidat Ingénieur ESME")
+    subject = (
+        payload.subject.strip()
+        if payload.subject and payload.subject.strip()
+        else f"Candidature Alternance Ingénieur ESME 3 ans ({row.domain}, Rentrée Sept. 2027) — {full_name}"
+    )
+    body = payload.body if payload.body is not None else (row.cover_letter or "")
+
+    # Force direct send for explicit user-triggered send while keeping anti-dup & daily cap intact
+    orchestrator.mail_tracker.settings.auto_send_emails = True
+    res = orchestrator.mail_tracker.send_application_email(
+        db=db,
+        application=row,
+        to_email=to_email,
+        subject=subject,
+        body=body,
+        attachment_path=row.cv_pdf_path,
+        enforce_delay=False,
+    )
+    if not res.get("sent"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Envoi non effectué ({res.get('reason')}).",
+        )
+    return {"ok": True, "result": res, "application": row.to_dict()}
 
 
 @app.post("/api/applications/{app_id}/apply-portal")

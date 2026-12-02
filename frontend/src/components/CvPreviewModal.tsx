@@ -1,15 +1,38 @@
 "use client";
 
-import { Download, FileText, Mail, ShieldCheck, X } from "lucide-react";
+import { useState } from "react";
+import { Download, FileText, Mail, Send, ShieldCheck, X } from "lucide-react";
 import { api, type ApplicationItem } from "@/lib/api";
 
 interface CvPreviewModalProps {
   application: ApplicationItem | null;
   onClose: () => void;
+  onSentSuccess?: () => void;
 }
 
-export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
+export function CvPreviewModal({ application, onClose, onSentSuccess }: CvPreviewModalProps) {
+  const [recipient, setRecipient] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendFeedback, setSendFeedback] = useState<string | null>(null);
+
   if (!application) return null;
+
+  const handleSendGmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recipient.trim()) return;
+    setSending(true);
+    setSendFeedback(null);
+    try {
+      await api.sendByGmail(application.id, recipient.trim());
+      setSendFeedback(`Email + CV PDF envoyés automatiquement à ${recipient.trim()} !`);
+      setRecipient("");
+      onSentSuccess?.();
+    } catch (err) {
+      setSendFeedback(err instanceof Error ? err.message : "Erreur lors de l'envoi Gmail.");
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
@@ -62,6 +85,37 @@ export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
               <Download className="h-4 w-4" />
               Télécharger / Ouvrir le CV PDF
             </a>
+          </div>
+
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 space-y-2.5">
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+              <Send className="h-3.5 w-3.5" />
+              Envoi direct par Gmail API (avec CV PDF ESME en pièce jointe)
+            </h4>
+            <p className="text-xs text-slate-400">
+              Si vous avez un contact RH / manager (LinkedIn, forum ESME, réseau), saisissez son adresse email pour envoyer immédiatement ce dossier :
+            </p>
+            <form onSubmit={handleSendGmail} className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                required
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+                placeholder="prenom.nom@entreprise.fr"
+                className="flex-1 min-w-[220px] rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {sending ? "Envoi Gmail..." : "Envoyer par Gmail"}
+              </button>
+            </form>
+            {sendFeedback && (
+              <p className="text-xs font-medium text-emerald-200">{sendFeedback}</p>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">

@@ -53,6 +53,14 @@ GREENHOUSE_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("doctolib", "Doctolib", "Santé Tech Produit"),
     ("shifttechnology", "Shift Technology", "Data & IA Produit"),
     ("pigment", "Pigment", "Tech Produit / Cloud"),
+    ("aircall", "Aircall", "Télécoms Cloud Produit"),
+    ("algolia", "Algolia", "Tech Produit / Data"),
+    ("blablacar", "BlaBlaCar", "Transport Tech Produit"),
+    ("criteo", "Criteo", "Data & Infrastructure"),
+    ("deezer", "Deezer", "Tech Produit / Cloud"),
+    ("manomano", "ManoMano", "Tech Produit / Data"),
+    ("payfit", "PayFit", "Tech Produit / Cloud"),
+    ("voodoo", "Voodoo", "Tech Produit / Data"),
 ]
 
 # Real public Lever boards of Paris/IDF final-client companies
@@ -60,6 +68,10 @@ LEVER_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("pennylane", "Pennylane", "FinTech Produit"),
     ("spendesk", "Spendesk", "FinTech Produit"),
     ("swile", "Swile", "Tech Produit"),
+    ("mistral", "Mistral AI", "IA & Infrastructure"),
+    ("exotec", "Exotec", "Robotique & Systèmes Embarqués"),
+    ("alma", "Alma", "FinTech Produit"),
+    ("yousign", "Yousign", "Cybersécurité & Confiance Numérique"),
 ]
 
 # Real public SmartRecruiters boards of French CAC40 / ETI final clients in IDF

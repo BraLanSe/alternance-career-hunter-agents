@@ -346,6 +346,7 @@ export default function DashboardPage() {
       <CvPreviewModal
         application={selectedCvApp}
         onClose={() => setSelectedCvApp(null)}
+        onSentSuccess={loadAll}
       />
       <CoachModal
         application={selectedCoachApp}

@@ -155,6 +155,14 @@ export const api = {
     apiFetch<{ ok: boolean; interview_prep: InterviewPrep }>(`/api/agents/coach/${appId}`, {
       method: "POST",
     }),
+  sendByGmail: (appId: number, toEmail: string) =>
+    apiFetch<{ ok: boolean; application: ApplicationItem }>(
+      `/api/applications/${appId}/send-email`,
+      {
+        method: "POST",
+        body: JSON.stringify({ to_email: toEmail }),
+      }
+    ),
   applyOnPortal: (appId: number) =>
     apiFetch<{ ok: boolean; application: ApplicationItem }>(
       `/api/applications/${appId}/apply-portal`,

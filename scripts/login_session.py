@@ -18,8 +18,10 @@ PROFILE_DIR = Path(os.environ.get("BROWSER_PROFILE_DIR", PROJECT_ROOT / "browser
 
 LOGIN_URLS = [
     "https://accounts.google.com/",
-    "https://www.linkedin.com/login",
     "https://www.welcometothejungle.com/fr/signin",
+    "https://www.hellowork.com/fr-fr/candidat/connexion-inscription.html",
+    "https://secure.indeed.com/auth",
+    "https://www.linkedin.com/login",
     "https://www.apec.fr/",
 ]
 

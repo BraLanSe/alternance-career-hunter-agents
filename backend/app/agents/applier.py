@@ -65,6 +65,33 @@ ATS_SELECTORS: dict[str, dict[str, str]] = {
         "cover_letter": "textarea[name='cover_letter']",
         "submit": "button[type='submit']",
     },
+    "hellowork": {
+        "first_name": "input[name='firstName'], input[id*='firstname' i]",
+        "last_name": "input[name='lastName'], input[id*='lastname' i]",
+        "email": "input[type='email'], input[name='email']",
+        "phone": "input[type='tel'], input[name*='phone' i]",
+        "resume_upload": "input[type='file']",
+        "cover_letter": "textarea[name*='message' i], textarea[name*='motivation' i], textarea",
+        "submit": "button[type='submit']",
+    },
+    "indeed": {
+        "full_name": "input[name='applicant.name'], input[id*='name' i]",
+        "email": "input[type='email'], input[name='applicant.email']",
+        "phone": "input[type='tel'], input[name='applicant.phoneNumber']",
+        "resume_upload": "input[type='file']",
+        "cover_letter": "textarea",
+        "submit": "button[type='submit']",
+    },
+    "generic": {
+        "first_name": "input[name*='first' i], input[name*='prenom' i], input[autocomplete='given-name']",
+        "last_name": "input[name*='last' i], input[name*='nom' i], input[autocomplete='family-name']",
+        "full_name": "input[name='name'], input[autocomplete='name']",
+        "email": "input[type='email'], input[name*='mail' i]",
+        "phone": "input[type='tel'], input[name*='phone' i], input[name*='tel' i]",
+        "resume_upload": "input[type='file']",
+        "cover_letter": "textarea",
+        "submit": "button[type='submit']",
+    },
 }
 
 COMPLIANCE_GUARD_MARKERS = [
@@ -146,8 +173,8 @@ class AgentApplier:
                 "Playwright n'est pas installé (`playwright install chromium`).",
             )
 
-        ats = (application.ats_type or "greenhouse").lower()
-        selectors = ATS_SELECTORS.get(ats, ATS_SELECTORS["greenhouse"])
+        ats = (application.ats_type or "generic").lower()
+        selectors = ATS_SELECTORS.get(ats, ATS_SELECTORS["generic"])
         identity = profile.get("identity", {})
         headless = False if force_visible_browser else self.settings.playwright_headless
         user_data_dir = str(self.browser_profile_path)

@@ -229,6 +229,38 @@ def download_tailored_cv(app_id: int, db: Session = Depends(get_db)) -> FileResp
     )
 
 
+@app.post("/api/applications/{app_id}/apply-portal")
+def apply_on_company_portal(
+    app_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Launch Agent_Applier (Playwright + persistent `./browser_profile/` session) on a specific
+    offer or spontaneous company career portal to pre-fill identity, ATS PDF CV, and cover message.
+    Pauses in ACTION_REQUIRED for CAPTCHA / 2FA / final human review.
+    """
+    row = db.get(Application, app_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Candidature introuvable.")
+    if not row.offer_url:
+        raise HTTPException(status_code=400, detail="Aucun lien de portail carrière associé à cette candidature.")
+
+    orchestrator = CareerHunterOrchestrator()
+    if not row.cv_pdf_path or not Path(row.cv_pdf_path).exists():
+        orchestrator.tailor.tailor_application(db, row)
+
+    is_docker_headless = Path("/.dockerenv").exists() or (
+        sys.platform.startswith("linux")
+        and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    )
+    res = orchestrator.applier.apply(
+        db,
+        row,
+        force_visible_browser=not is_docker_headless,
+    )
+    return {"ok": True, "result": res, "application": row.to_dict()}
+
+
 @app.post("/api/applications/{app_id}/confirm-manual")
 def confirm_manual_application(
     app_id: int,

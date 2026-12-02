@@ -21,10 +21,12 @@ interface ApplicationsTableProps {
   loading: boolean;
   hasActiveFilters: boolean;
   cvLoaded: boolean;
+  busyPortalId: number | null;
   onRunHunt: () => void;
   onRunSpontaneous: () => void;
   onOpenCv: (app: ApplicationItem) => void;
   onOpenCoach: (app: ApplicationItem) => void;
+  onApplyPortal: (appId: number) => void;
   onConfirmManual: (appId: number) => void;
 }
 
@@ -44,10 +46,12 @@ export function ApplicationsTable({
   loading,
   hasActiveFilters,
   cvLoaded,
+  busyPortalId,
   onRunHunt,
   onRunSpontaneous,
   onOpenCv,
   onOpenCoach,
+  onApplyPortal,
   onConfirmManual,
 }: ApplicationsTableProps) {
   if (loading) {
@@ -287,6 +291,18 @@ export function ApplicationsTable({
                           </a>
                         )}
                       </div>
+                      {app.offer_url && (
+                        <button
+                          type="button"
+                          disabled={busyPortalId === app.id}
+                          onClick={() => onApplyPortal(app.id)}
+                          title="Pré-remplir le formulaire sur le site entreprise via Playwright (cookies locaux)"
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/15 px-2.5 py-1.5 text-xs font-semibold text-blue-200 hover:bg-blue-500/25 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          {busyPortalId === app.id ? "Pré-remplissage..." : "Pré-remplir site"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenCoach(app)}

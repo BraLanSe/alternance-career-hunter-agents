@@ -49,6 +49,7 @@ export default function DashboardPage() {
   const [busySpontaneous, setBusySpontaneous] = useState(false);
   const [busyMail, setBusyMail] = useState(false);
   const [busyLogin, setBusyLogin] = useState(false);
+  const [busyPortalId, setBusyPortalId] = useState<number | null>(null);
 
   const [selectedCvApp, setSelectedCvApp] = useState<ApplicationItem | null>(null);
   const [selectedCoachApp, setSelectedCoachApp] = useState<ApplicationItem | null>(null);
@@ -152,6 +153,19 @@ export default function DashboardPage() {
       setErrorMsg(err instanceof Error ? err.message : "Erreur ouverture Chromium");
     } finally {
       setBusyLogin(false);
+    }
+  };
+
+  const handleApplyPortal = async (appId: number) => {
+    setBusyPortalId(appId);
+    setErrorMsg(null);
+    try {
+      await api.applyOnPortal(appId);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur pré-remplissage Playwright");
+    } finally {
+      setBusyPortalId(null);
     }
   };
 
@@ -319,10 +333,12 @@ export default function DashboardPage() {
         loading={loading}
         hasActiveFilters={hasActiveFilters}
         cvLoaded={Boolean(health?.cv_loaded)}
+        busyPortalId={busyPortalId}
         onRunHunt={handleRunHunt}
         onRunSpontaneous={handleRunSpontaneous}
         onOpenCv={(app) => setSelectedCvApp(app)}
         onOpenCoach={handleOpenCoach}
+        onApplyPortal={handleApplyPortal}
         onConfirmManual={handleConfirmManual}
       />
 

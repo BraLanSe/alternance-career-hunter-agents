@@ -155,6 +155,11 @@ export const api = {
     apiFetch<{ ok: boolean; interview_prep: InterviewPrep }>(`/api/agents/coach/${appId}`, {
       method: "POST",
     }),
+  applyOnPortal: (appId: number) =>
+    apiFetch<{ ok: boolean; application: ApplicationItem }>(
+      `/api/applications/${appId}/apply-portal`,
+      { method: "POST" }
+    ),
   confirmManual: (appId: number) =>
     apiFetch<ApplicationItem>(`/api/applications/${appId}/confirm-manual`, {
       method: "POST",

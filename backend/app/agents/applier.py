@@ -74,13 +74,14 @@ ATS_SELECTORS: dict[str, dict[str, str]] = {
         "submit": "button[type='submit']",
     },
     "hellowork": {
+        "open_apply": "button:has-text('Postuler'), a:has-text('Postuler')",
         "first_name": "input[name='firstName'], input[id*='firstname' i]",
         "last_name": "input[name='lastName'], input[id*='lastname' i]",
         "email": "input[type='email'], input[name='email']",
         "phone": "input[type='tel'], input[name*='phone' i]",
         "resume_upload": "input[type='file']",
         "cover_letter": "textarea[name*='message' i], textarea[name*='motivation' i], textarea",
-        "submit": "button[type='submit']",
+        "submit": "button:has-text('Envoyer ma candidature'), button:has-text('Valider ma candidature'), button[type='submit']",
     },
     "indeed": {
         "full_name": "input[name='applicant.name'], input[id*='name' i]",
@@ -314,6 +315,17 @@ class AgentApplier:
                 page = context.pages[0] if context.pages else context.new_page()
                 page.goto(application.offer_url, wait_until="domcontentloaded", timeout=25000)
                 page.wait_for_timeout(1200)
+
+                # For 2-step portals like HelloWork, click the initial "Postuler" trigger to reveal the form
+                open_apply_sel = selectors.get("open_apply")
+                if open_apply_sel:
+                    try:
+                        trigger = page.locator(open_apply_sel).first
+                        if trigger.count() > 0 and trigger.is_visible():
+                            trigger.click()
+                            page.wait_for_timeout(1500)
+                    except Exception:
+                        pass
 
                 # Fill standard candidate identity, ESME academic profile & documents
                 self._safe_fill(page, selectors.get("first_name"), identity.get("first_name", ""))

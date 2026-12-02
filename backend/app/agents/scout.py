@@ -109,6 +109,15 @@ WTTJ_IDF_SLUGS: list[tuple[str, str, str]] = [
     ("ovhcloud", "OVHcloud", "Tech Produit / Cloud"),
 ]
 
+# Live HelloWork public search queries for engineering apprenticeships in Île-de-France
+HELLOWORK_IDF_QUERIES: list[tuple[str, str]] = [
+    ("alternance ingenieur cybersecurite", "Cybersécurité"),
+    ("alternance ingenieur cloud reseau", "Cloud & Infrastructure Réseau"),
+    ("alternance data engineer", "Data Engineering"),
+    ("alternance systemes embarques", "Systèmes Embarqués"),
+    ("alternance smart grid energie", "Énergie / Smart Grids"),
+]
+
 
 @dataclass
 class RawJobOffer:
@@ -259,6 +268,10 @@ class AgentScout:
         wttj = self._scrape_wttj_public_pages()
         sources_stats["WTTJ"] = len(wttj)
         collected.extend(wttj)
+
+        hw = self._scrape_hellowork_public_search()
+        sources_stats["HelloWork"] = len(hw)
+        collected.extend(hw)
 
         if db is not None:
             summary_str = ", ".join(f"{k}: {v}" for k, v in sources_stats.items())
@@ -527,6 +540,102 @@ class AgentScout:
                                     salary_text=desc[:2000],
                                 )
                             )
+                except Exception:
+                    continue
+        return results
+
+    def _scrape_hellowork_public_search(self) -> list[RawJobOffer]:
+        """
+        Query HelloWork public IDF apprenticeship search pages and parse embedded JSON-LD
+        JobPosting data (plus individual job detail pages when linked).
+        """
+        results: list[RawJobOffer] = []
+        seen_urls: set[str] = set()
+        hw_headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "fr-FR,fr;q=0.9",
+        }
+        with httpx.Client(headers=hw_headers, timeout=8.0, follow_redirects=True) as client:
+            for query_text, default_sector in HELLOWORK_IDF_QUERIES:
+                try:
+                    resp = client.get(
+                        "https://www.hellowork.com/fr-fr/emploi/recherche.html",
+                        params={"k": query_text, "l": "Île-de-France", "c": "Alternance"},
+                    )
+                    if resp.status_code != 200:
+                        continue
+                    soup = BeautifulSoup(resp.text, "html.parser")
+                    job_links: list[str] = []
+                    for a in soup.find_all("a", href=re.compile(r"/fr-fr/emplois/\d+\.html")):
+                        href = str(a.get("href") or "")
+                        full_url = href if href.startswith("http") else f"https://www.hellowork.com{href}"
+                        full_url = full_url.split("?")[0]
+                        if full_url not in seen_urls:
+                            seen_urls.add(full_url)
+                            job_links.append(full_url)
+                        if len(job_links) >= 6:
+                            break
+
+                    for job_url in job_links:
+                        try:
+                            jresp = client.get(job_url, timeout=6.0)
+                            if jresp.status_code != 200:
+                                continue
+                            jsoup = BeautifulSoup(jresp.text, "html.parser")
+                            for script in jsoup.find_all("script", type="application/ld+json"):
+                                try:
+                                    payload = json.loads(script.string or "")
+                                except Exception:
+                                    continue
+                                items = payload if isinstance(payload, list) else [payload]
+                                for item in items:
+                                    if not isinstance(item, dict) or item.get("@type") != "JobPosting":
+                                        continue
+                                    title = item.get("title") or ""
+                                    desc = _strip_html(item.get("description") or "")
+                                    if not _is_apprenticeship_offer(title, desc):
+                                        continue
+                                    org = item.get("hiringOrganization") or {}
+                                    company = (
+                                        org.get("name")
+                                        if isinstance(org, dict)
+                                        else str(org or "Entreprise")
+                                    ) or "Entreprise"
+                                    loc_obj = item.get("jobLocation") or {}
+                                    if isinstance(loc_obj, list):
+                                        loc_obj = loc_obj[0] if loc_obj else {}
+                                    addr = loc_obj.get("address") or {}
+                                    loc = " ".join(
+                                        p
+                                        for p in (
+                                            addr.get("addressLocality", ""),
+                                            addr.get("postalCode", ""),
+                                            addr.get("addressRegion", ""),
+                                        )
+                                        if p
+                                    ).strip()
+                                    m_id = re.search(r"/(\d+)\.html", job_url)
+                                    jid = m_id.group(1) if m_id else hashlib.md5(job_url.encode()).hexdigest()[:10]
+                                    results.append(
+                                        RawJobOffer(
+                                            external_id=f"hw-{jid}",
+                                            company=company,
+                                            sector=default_sector,
+                                            title=title,
+                                            location=loc,
+                                            description=desc[:6000],
+                                            offer_url=job_url,
+                                            source_portal="HelloWork",
+                                            ats_type="hellowork",
+                                            salary_text=desc[:2000],
+                                        )
+                                    )
+                        except Exception:
+                            continue
                 except Exception:
                     continue
         return results

@@ -1,7 +1,8 @@
 """
 Agent_Spontaneous: Targets configurable Île-de-France final-client enterprises (`data/target_companies_idf.json`)
-that do not yet have an open matching offer, generates an ATS-optimized fact-checked PDF CV + personalized
-spontaneous pitch from `data/my_cv.pdf`, and submits via Playwright persistent profile or Gmail OAuth2 draft.
+for ESME 3-year engineering apprenticeships (September 2027), generates an ATS-optimized fact-checked PDF CV,
+and sends autonomously via Gmail API (`AUTO_SEND_EMAILS=true`, with PDF attached, anti-duplicate & daily cap)
+or prepares Playwright portal submission / Gmail draft.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ def _slug(text: str) -> str:
 
 
 def _pick_best_domain(company_domains: list[str], source_cv: ParsedCV) -> str:
-    """Pick the best-aligned target engineering domain based on the candidate's verified CV content."""
     norm_cv = normalize_text(source_cv.raw_text)
     domain_signals: dict[str, tuple[str, ...]] = {
         "Cybersécurité": ("cyber", "bitlocker", "active directory", "securit", "rgpd", "soc", "siem", "ingenierie sociale"),
@@ -51,7 +51,7 @@ def _pick_best_domain(company_domains: list[str], source_cv: ParsedCV) -> str:
 
 
 class AgentSpontaneous:
-    """Manages targeted spontaneous engineering apprenticeship outreach to IDF final clients (Zero ESN)."""
+    """Manages targeted spontaneous ESME 3-year engineering apprenticeship outreach to IDF final clients (Zero ESN)."""
 
     def __init__(
         self,
@@ -93,12 +93,14 @@ class AgentSpontaneous:
         company_names: list[str] | None = None,
         submit_via_playwright: bool = False,
         create_gmail_drafts: bool = True,
+        gmail_service: Any | None = None,
     ) -> dict[str, Any]:
         """
-        Launch targeted spontaneous applications for IDF final clients without an existing open offer.
-        - Enforces Zero-ESN + IDF filters defensively.
+        Launch targeted spontaneous ESME 3-year applications for IDF final clients without an existing open offer.
+        - Enforces Zero-ESN + IDF + anti-duplicate guardrails.
         - Generates an ATS-optimized, fact-checked PDF CV + personalized spontaneous pitch.
-        - Prepares Gmail OAuth2 draft (if connected) and/or runs Playwright portal pre-fill.
+        - When `AUTO_SEND_EMAILS=true` and `recruiting_email` is configured on target, sends real email
+          with PDF CV attached via Gmail API and sets `POSTULE_AUTO`.
         """
         self.anti_esn.reload()
         targets = self.load_target_companies()
@@ -110,16 +112,21 @@ class AgentSpontaneous:
         existing_companies = {normalize_text(a.company) for a in existing_apps}
 
         source_cv = self.tailor.get_source_cv()
-        gmail_service = self.mail_tracker._get_gmail_service() if create_gmail_drafts else None
+        svc = (
+            gmail_service
+            if gmail_service is not None
+            else (self.mail_tracker._get_gmail_service() if (create_gmail_drafts or self.settings.auto_send_emails) else None)
+        )
 
         created_ids: list[int] = []
+        sent_email_ids: list[int] = []
         skipped_existing: list[str] = []
         rejected_filters: list[dict[str, str]] = []
 
         log_agent_event(
             db,
             "Agent_Spontaneous",
-            f"Analyse de {len(targets)} entreprise(s) cible(s) IDF pour candidatures spontanées (max={max_companies}, CV source={Path(source_cv.source_path).name}).",
+            f"Analyse de {len(targets)} entreprise(s) cible(s) IDF (ESME Alternance 3 ans 2027, AUTO_SEND_EMAILS={self.settings.auto_send_emails}).",
         )
 
         for target in targets:
@@ -135,8 +142,7 @@ class AgentSpontaneous:
                 skipped_existing.append(company)
                 continue
 
-            # Defensive Zero-ESN check
-            esn = self.anti_esn.evaluate(company=company, title="Candidature spontanée alternance")
+            esn = self.anti_esn.evaluate(company=company, title="Candidature spontanée alternance ESME 3 ans")
             if not esn.is_allowed:
                 rejected_filters.append({"company": company, "reason": esn.reason})
                 log_agent_event(
@@ -147,7 +153,6 @@ class AgentSpontaneous:
                 )
                 continue
 
-            # Defensive IDF check
             dept_code = str(target.get("department_code") or "").strip()
             city = (target.get("city") or "").strip()
             geo = self.geo_filter.check(f"{city} ({dept_code})")
@@ -160,12 +165,12 @@ class AgentSpontaneous:
             sector = target.get("sector") or "Grand Groupe / Client Final"
             monthly, annual, is_est, salary_note = estimate_alternance_salary("", sector=sector)
 
-            ext_id = f"spont-{_slug(company)}-2027"
-            title = f"Candidature Spontanée — Alternant Ingénieur {best_domain} (2–3 ans, Sept. 2027)"
+            ext_id = f"spont-{_slug(company)}-esme-2027"
+            title = f"Candidature Spontanée — Alternant Ingénieur ESME {best_domain} (3 ans, Sept. 2027)"
             description = (
-                f"Candidature spontanée ciblée auprès de {company} ({sector}) en Île-de-France "
-                f"({city} {geo.department_code}). Domaines prioritaires : {', '.join(domains)}. "
-                f"Canal : {target.get('contact_hint', target.get('spontaneous_url', 'Portail Carrières'))}."
+                f"Candidature spontanée ciblée (Cycle Ingénieur ESME — Alternance 3 ans rentrée septembre 2027) "
+                f"auprès de {company} ({sector}) en Île-de-France ({city} {geo.department_code}). "
+                f"Domaines prioritaires : {', '.join(domains)}."
             )
 
             app_row = Application(
@@ -193,50 +198,51 @@ class AgentSpontaneous:
             db.commit()
             db.refresh(app_row)
 
-            # 1. Generate ATS-optimized, fact-checked PDF CV + personalized spontaneous message
+            # 1. Generate ATS-optimized, fact-checked PDF CV + personalized ESME spontaneous message
             self.tailor.tailor_application(db, app_row, source_cv=source_cv)
 
-            # 2. Prepare Gmail OAuth2 draft (if configured) or store local draft text
-            subject = f"Candidature spontanée Alternance Ingénieur {best_domain} (2-3 ans, Sept. 2027) — {source_cv.identity.get('full_name', '')}"
+            subject = (
+                f"Candidature spontanée Alternance Ingénieur ESME 3 ans ({best_domain}, Rentrée Sept. 2027) — "
+                f"{source_cv.identity.get('full_name', '')}"
+            )
             contact_email = (target.get("recruiting_email") or "").strip()
-            draft_id = None
-            if gmail_service is not None:
-                draft_id = self.mail_tracker._create_gmail_draft(
-                    gmail_service,
-                    to_email=contact_email,
-                    subject=subject,
-                    body=app_row.cover_letter or "",
-                )
-            app_row.followup_draft_id = draft_id
-            app_row.followup_draft_body = f"Objet : {subject}\n\n{app_row.cover_letter or ''}"
 
-            # 3. Portal Playwright submission OR ACTION_REQUIRED ready for 1-click user review
-            if submit_via_playwright and app_row.offer_url:
-                self.applier.apply(db, app_row)
+            # 2. Real autonomous Gmail send (with PDF CV attached) if AUTO_SEND_EMAILS=true & email configured
+            email_res = self.mail_tracker.send_application_email(
+                db=db,
+                application=app_row,
+                to_email=contact_email,
+                subject=subject,
+                body=app_row.cover_letter or "",
+                attachment_path=app_row.cv_pdf_path,
+                service=svc,
+            )
+
+            if email_res.get("sent"):
+                sent_email_ids.append(app_row.id)
+            elif submit_via_playwright and app_row.offer_url:
+                self.applier.apply(db, app_row, fallback_email=contact_email or None)
             else:
+                draft_id = email_res.get("draft_id")
                 app_row.status = ApplicationStatus.ACTION_REQUIRED.value
                 app_row.action_required_reason = (
-                    "Candidature spontanée prête (CV ATS vérifié + brouillon Gmail créé) — "
-                    "ouvrez le portail carrières ou validez l'envoi en 1 clic."
+                    "Candidature spontanée ESME prête (CV ATS PDF + brouillon Gmail avec PJ) — "
+                    "renseignez `recruiting_email` dans target_companies_idf.json pour envoi auto Gmail ou ouvrez le portail."
                     if draft_id
-                    else "Candidature spontanée prête (CV ATS vérifié + message personnalisé) — "
-                    "ouvrez le portail carrières pour dépôt final ou connectez Gmail OAuth2."
+                    else "Candidature spontanée ESME prête (CV ATS PDF vérifié + message personnalisé) — "
+                    "ouvrez le portail carrières ou configurez recruiting_email + AUTO_SEND_EMAILS=true."
                 )
                 db.commit()
                 db.refresh(app_row)
 
             existing_companies.add(norm_comp)
             created_ids.append(app_row.id)
-            log_agent_event(
-                db,
-                "Agent_Spontaneous",
-                f"[SPONTANÉE PRÊTE] {company} ({geo.department_code}) — {best_domain} | ATS {app_row.ats_match_score}% | Gmail Draft={'OUI' if draft_id else 'local'}",
-                level="SUCCESS",
-            )
 
         return {
             "created_count": len(created_ids),
             "created_ids": created_ids,
+            "sent_email_count": len(sent_email_ids),
+            "sent_email_ids": sent_email_ids,
             "skipped_existing": skipped_existing,
             "rejected_filters": rejected_filters,
         }

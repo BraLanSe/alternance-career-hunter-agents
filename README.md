@@ -69,12 +69,13 @@ Ouvrez **http://localhost:3000** : le tableau démarre vide et vous invite à la
 
 1. Ouvrez [Google Cloud Console](https://console.cloud.google.com/) et créez un projet (ex. `alternance-career-hunter`).
 2. Activez **Gmail API** dans **APIs & Services → Library**.
-3. Configurez **OAuth consent screen** (External) avec uniquement ces 2 scopes :
-   - `https://www.googleapis.com/auth/gmail.readonly`
-   - `https://www.googleapis.com/auth/gmail.compose`
+3. Configurez **OAuth consent screen** (External) avec ces 3 scopes :
+   - `https://www.googleapis.com/auth/gmail.readonly` (lecture des réponses recruteurs)
+   - `https://www.googleapis.com/auth/gmail.compose` (création de brouillons avec CV PDF)
+   - `https://www.googleapis.com/auth/gmail.send` (envoi autonome avec `AUTO_SEND_EMAILS=true`, plafond `MAX_DAILY_EMAILS=20` et garde-fou anti-doublon)
    Ajoutez votre adresse Gmail dans **Test users**.
-4. Créez un identifiant **OAuth client ID → Desktop app**, téléchargez le JSON et enregistrez-le sous `credentials.json` à la racine du dépôt.
-5. Cliquez sur **Sync Mail Tracker (Gmail)** dans le dashboard : autorisez une seule fois l'accès dans la fenêtre Google (`token.json` sera créé localement).
+4. Créez un identifiant **OAuth client ID → Desktop app**, téléchargez le JSON et enregistrez-le sous `credentials.json` à la racine du dépôt (ou exécutez `python scripts/setup_gmail_oauth.py`).
+5. Si vous aviez déjà généré un ancien `token.json` avant l'ajout du scope `gmail.send`, supprimez `token.json` et relancez `python scripts/setup_gmail_oauth.py` pour ré-autoriser l'envoi.
 
 ---
 

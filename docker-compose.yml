@@ -17,6 +17,9 @@ services:
       - "8000:8000"
     environment:
       - APP_MODE=${APP_MODE:-live}
+      - AUTO_SEND_EMAILS=${AUTO_SEND_EMAILS:-false}
+      - MAX_DAILY_EMAILS=${MAX_DAILY_EMAILS:-20}
+      - PLAYWRIGHT_AUTO_SUBMIT=${PLAYWRIGHT_AUTO_SUBMIT:-true}
       - OLLAMA_BASE_URL=http://ollama:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
       - DATABASE_PATH=/workspace/applications.db

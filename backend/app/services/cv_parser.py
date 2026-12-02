@@ -217,9 +217,10 @@ class ParsedCV:
             "_source_file": self.source_path,
             "identity": copy.deepcopy(self.identity),
             "target": {
-                "title": "Alternance Ingénieur — Cybersécurité, Cloud/Infrastructure, Systèmes Embarqués, Data Engineering ou Énergie/Smart Grids",
+                "title": "Étudiant Cycle Ingénieur ESME — Alternance 3 ans (Rentrée Septembre 2027)",
+                "school": "ESME (École Spéciale de Mécanique et d'Électricité)",
                 "contract_type": "Alternance (Contrat d'apprentissage)",
-                "duration_months": "24 à 36 mois (2 à 3 ans)",
+                "duration_months": "36 mois (3 ans)",
                 "start_date": "Septembre 2027",
                 "region": "Île-de-France (75, 77, 78, 91, 92, 93, 94, 95)",
             },
@@ -569,19 +570,37 @@ def fact_check_cv(
         sanitized["experiences"] = copy.deepcopy(source_cv.experiences)
 
     # 2. Verify education schools, diplomas & dates
+    # Explicitly authorized candidate academic target phrases (ESME — 3-year apprenticeship starting Sept 2027)
+    authorized_academic_markers = (
+        "esme",
+        "ecole speciale de mecanique et d'electricite",
+        "alternance 3 ans",
+        "rentree 2027",
+        "rentree septembre 2027",
+        "cycle ingenieur",
+    )
     verified_edus: list[dict[str, Any]] = []
     for edu in sanitized.get("education", []):
         school = (edu.get("school") or "").strip()
         degree = (edu.get("degree") or "").strip()
-        school_ok = not school or normalize_text(school) in norm_source
-        degree_ok = not degree or any(
-            token in norm_source for token in normalize_text(degree).split() if len(token) >= 4
+        norm_school = normalize_text(school)
+        norm_degree = normalize_text(degree)
+        is_authorized_esme = "esme" in norm_school or "ecole speciale de mecanique" in norm_school
+
+        school_ok = not school or norm_school in norm_source or is_authorized_esme
+        degree_ok = (
+            not degree
+            or is_authorized_esme
+            or any(token in norm_source for token in norm_degree.split() if len(token) >= 4)
         )
         # Stronger check: verify every known diploma token mentioned in generated degree appears in source
         diploma_violation = False
         for pat in KNOWN_DIPLOMA_PATTERNS:
             for found in re.findall(pat, f"{school} {degree}", flags=re.IGNORECASE):
-                if normalize_text(found) not in norm_source:
+                norm_found = normalize_text(found)
+                if norm_found not in norm_source and not (
+                    is_authorized_esme and any(m in norm_found for m in authorized_academic_markers)
+                ):
                     violations.append(f"Diplôme halluciné détecté : '{found}' absent du CV source.")
                     diploma_violation = True
         if not school_ok:

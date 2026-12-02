@@ -218,9 +218,207 @@ def test_agent_spontaneous_targets_idf_final_clients_and_skips_existing(tmp_path
         assert len(spont_apps) == 3
         for app in spont_apps:
             assert app.department_code in {"75", "77", "78", "91", "92", "93", "94", "95"}
+            assert "ESME" in app.title
+            assert "3 ans" in app.title
+            assert "2027" in app.title
+            assert app.cover_letter is not None and "ESME" in app.cover_letter
             assert app.fact_check_passed is True
             assert app.ats_match_score is not None and app.ats_match_score >= 50
             assert app.cv_pdf_path and Path(app.cv_pdf_path).exists()
             assert Path(app.cv_pdf_path).read_bytes().startswith(b"%PDF")
+    finally:
+        db.close()
+
+
+def test_fact_check_cv_explicitly_authorizes_esme_3_years_2027() -> None:
+    # Even if a source CV doesn't spell out the full ESME name, ESME + Alternance 3 ans — Rentrée 2027 is authorized
+    minimal_source = parse_cv_text(
+        "ALEX TEST\nEmail: alex@example.com\nCOMPÉTENCES\nPython, Linux, Docker\n"
+        "EXPÉRIENCES PROFESSIONNELLES\nTechnicien IT — Site Critique 2025\n• Support N1.\n"
+        "FORMATION\nIUT Paris 2022 - 2025\nBUT Informatique (Bac+3)\n",
+        source_path="data/my_cv.pdf",
+    )
+    tailored_esme = {
+        "summary": "Étudiant en cycle ingénieur à l'ESME — Alternance 3 ans (Rentrée Septembre 2027). Compétences Python, Linux, Docker.",
+        "skills": {"Tech": ["Python", "Linux", "Docker"]},
+        "experiences": minimal_source.experiences,
+        "projects": [],
+        "education": [
+            {
+                "school": "ESME — École Spéciale de Mécanique et d'Électricité",
+                "degree": "Cycle Ingénieur — Alternance 3 ans — Rentrée 2027",
+                "period": "2027 - 2030",
+                "details": "",
+            },
+            *minimal_source.education,
+        ],
+        "certifications": [],
+    }
+    res = fact_check_cv(tailored_esme, minimal_source)
+    assert res.passed is True, f"Unexpected violations: {res.violations}"
+
+
+def test_auto_send_emails_with_pdf_attachment_dedup_and_daily_cap(tmp_path) -> None:
+    import base64
+    from unittest.mock import MagicMock
+
+    from app.agents.mail_tracker import AgentMailTracker
+    from app.database import ApplicationStatus
+
+    db_path = tmp_path / "gmail_send_test.db"
+    pdf_path = tmp_path / "CV_EDF_1.pdf"
+    _write_pdf_from_text(pdf_path, SAMPLE_ANONYMIZED_CV_TEXT)
+
+    cfg = Settings(
+        app_mode="live",
+        database_path=str(db_path),
+        auto_send_emails=True,
+        max_daily_emails=2,
+        email_min_delay_seconds=0,
+        email_max_delay_seconds=0,
+        enable_scheduler=False,
+    )
+    factory = init_db(db_path)
+    db = factory()
+    try:
+        # Build mock Gmail service capturing raw MIME payloads
+        sent_raw_payloads: list[bytes] = []
+        mock_service = MagicMock()
+
+        def _fake_send(userId, body):
+            sent_raw_payloads.append(base64.urlsafe_b64decode(body["raw"]))
+            call_mock = MagicMock()
+            call_mock.execute.return_value = {"id": f"gmail-msg-{len(sent_raw_payloads)}"}
+            return call_mock
+
+        mock_service.users.return_value.messages.return_value.send.side_effect = _fake_send
+
+        tracker = AgentMailTracker(settings=cfg)
+
+        app1 = Application(
+            external_id="spont-edf-1",
+            application_type=ApplicationType.SPONTANEE.value,
+            company="EDF",
+            sector="Énergie",
+            title="Alternant Ingénieur ESME 3 ans",
+            domain="Cybersécurité",
+            city="Paris",
+            department_code="75",
+            department_name="Paris",
+            offer_url="https://edf.fr",
+            cv_pdf_path=str(pdf_path),
+            status=ApplicationStatus.TAILORED.value,
+        )
+        db.add(app1)
+        db.commit()
+        db.refresh(app1)
+
+        # 1. First real send succeeds, attaches PDF, saves gmail_message_id, marks POSTULE_AUTO
+        res1 = tracker.send_application_email(
+            db=db,
+            application=app1,
+            to_email="recrutement@edf.example.com",
+            subject="Candidature Alternance ESME 3 ans",
+            body="Bonjour, voici ma candidature ESME 3 ans rentrée 2027.",
+            attachment_path=pdf_path,
+            service=mock_service,
+            enforce_delay=False,
+        )
+        assert res1["sent"] is True
+        assert res1["gmail_message_id"] == "gmail-msg-1"
+        assert app1.status == ApplicationStatus.POSTULE_AUTO.value
+        assert app1.sent_email_at is not None
+        assert b"application/pdf" in sent_raw_payloads[0]
+        assert b"CV_EDF_1.pdf" in sent_raw_payloads[0]
+
+        # 2. Anti-duplicate guardrail blocks sending a second email to the same company (EDF)
+        app_dup = Application(
+            external_id="spont-edf-2",
+            application_type=ApplicationType.SPONTANEE.value,
+            company="EDF",
+            sector="Énergie",
+            title="Autre poste EDF",
+            domain="Cloud & Infrastructure Réseau",
+            city="Paris",
+            department_code="75",
+            department_name="Paris",
+            offer_url="https://edf.fr/2",
+            status=ApplicationStatus.TAILORED.value,
+        )
+        db.add(app_dup)
+        db.commit()
+        db.refresh(app_dup)
+
+        res_dup = tracker.send_application_email(
+            db=db,
+            application=app_dup,
+            to_email="recrutement@edf.example.com",
+            subject="Doublon EDF",
+            body="Doublon",
+            service=mock_service,
+            enforce_delay=False,
+        )
+        assert res_dup["sent"] is False
+        assert res_dup["reason"] == "duplicate_blocked"
+        assert len(sent_raw_payloads) == 1
+
+        # 3. Second distinct company succeeds (reaches MAX_DAILY_EMAILS=2)
+        app2 = Application(
+            external_id="spont-rte-1",
+            application_type=ApplicationType.SPONTANEE.value,
+            company="RTE",
+            sector="Énergie",
+            title="Alternant ESME RTE",
+            domain="Énergie / Smart Grids",
+            city="La Défense",
+            department_code="92",
+            department_name="Hauts-de-Seine",
+            offer_url="https://rte.fr",
+            status=ApplicationStatus.TAILORED.value,
+        )
+        db.add(app2)
+        db.commit()
+        db.refresh(app2)
+        res2 = tracker.send_application_email(
+            db=db,
+            application=app2,
+            to_email="rh@rte.example.com",
+            subject="Candidature RTE",
+            body="Bonjour RTE",
+            service=mock_service,
+            enforce_delay=False,
+        )
+        assert res2["sent"] is True
+        assert len(sent_raw_payloads) == 2
+
+        # 4. Third distinct company blocked by MAX_DAILY_EMAILS=2 cap
+        app3 = Application(
+            external_id="spont-thales-1",
+            application_type=ApplicationType.SPONTANEE.value,
+            company="Thales",
+            sector="Défense",
+            title="Alternant ESME Thales",
+            domain="Cybersécurité",
+            city="Élancourt",
+            department_code="78",
+            department_name="Yvelines",
+            offer_url="https://thales.com",
+            status=ApplicationStatus.TAILORED.value,
+        )
+        db.add(app3)
+        db.commit()
+        db.refresh(app3)
+        res3 = tracker.send_application_email(
+            db=db,
+            application=app3,
+            to_email="rh@thales.example.com",
+            subject="Candidature Thales",
+            body="Bonjour Thales",
+            service=mock_service,
+            enforce_delay=False,
+        )
+        assert res3["sent"] is False
+        assert res3["reason"] == "daily_limit_reached"
+        assert len(sent_raw_payloads) == 2
     finally:
         db.close()

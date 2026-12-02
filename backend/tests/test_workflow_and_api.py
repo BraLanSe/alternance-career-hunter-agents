@@ -109,11 +109,26 @@ def test_salary_estimator_parses_explicit_and_falls_back_to_legal_grid() -> None
     assert "Estimé" in note
 
 
-def test_applier_compliance_gate_detects_captcha_2fa_and_account_creation() -> None:
-    assert detect_compliance_gate("<div class='g-recaptcha'></div>") is not None
-    assert detect_compliance_gate("<form><p>Enter your 2FA verification code</p></form>") is not None
-    assert detect_compliance_gate("<button>Créer un compte avec mot de passe</button>") is not None
-    assert detect_compliance_gate("<form><input name='email'/><button>Apply</button></form>") is None
+def test_applier_compliance_gate_avoids_recaptcha_v3_false_positives_and_catches_active_challenges() -> None:
+    # Passive/invisible reCAPTCHA v3 scripts or footer privacy mentions MUST NOT trigger false positives
+    passive_v3_html = """
+    <html><head>
+      <script src="https://www.google.com/recaptcha/api.js?render=6LcXXXX"></script>
+      <script>window.turnstileConfig = { enabled: false };</script>
+    </head><body>
+      <form><input name="email" /><button type="submit">Postuler</button></form>
+      <div class="g-recaptcha" data-size="invisible"></div>
+      <footer>Protected by reCAPTCHA and the Google Privacy Policy apply.</footer>
+    </body></html>
+    """
+    assert detect_compliance_gate(passive_v3_html) is None
+
+    # Active blocking CAPTCHA iframes, 2FA prompts, and mandatory account-creation walls MUST still be detected
+    assert detect_compliance_gate('<iframe src="https://www.google.com/recaptcha/api2/bframe?hl=fr"></iframe>') is not None
+    assert detect_compliance_gate('<iframe src="https://challenges.cloudflare.com/cdn-cgi/challenge"></iframe>') is not None
+    assert detect_compliance_gate('<div class="frc-captcha"></div>') is not None
+    assert detect_compliance_gate("<form><p>Enter your 2FA code</p></form>") is not None
+    assert detect_compliance_gate("<form><button>Créer un compte</button><input type='password' required/></form>") is not None
 
 
 def test_full_langgraph_hunt_and_mail_sync_pipeline(tmp_path) -> None:

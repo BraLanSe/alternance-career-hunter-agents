@@ -64,11 +64,21 @@ class Settings(BaseSettings):
     # Local persistent Chromium profile (gitignored — stores user's authenticated cookies)
     browser_profile_dir: str = str(PROJECT_ROOT / "browser_profile")
     playwright_headless: bool = True
-    playwright_auto_submit: bool = False
+    playwright_auto_submit: bool = True
 
+    # Gmail API OAuth2 settings (never commit credentials.json or token.json!)
     gmail_credentials_path: str = str(PROJECT_ROOT / "credentials.json")
     gmail_token_path: str = str(PROJECT_ROOT / "token.json")
     gmail_followup_days: int = 14
+    auto_send_emails: bool = False
+    max_daily_emails: int = 20
+    email_min_delay_seconds: int = 15
+    email_max_delay_seconds: int = 45
+
+    # Academic target profile (ESME — 3-year engineering apprenticeship starting September 2027)
+    academic_school_short: str = "ESME"
+    academic_school_full: str = "ESME (École Spéciale de Mécanique et d'Électricité)"
+    academic_program: str = "Cycle Ingénieur — Alternance 3 ans — Rentrée Septembre 2027"
 
     scout_interval_minutes: int = 360
     mail_sync_interval_minutes: int = 30

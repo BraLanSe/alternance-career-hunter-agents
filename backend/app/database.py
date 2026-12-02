@@ -87,6 +87,8 @@ class Application(Base):
     last_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_email_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
     last_email_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    gmail_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    sent_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     followup_draft_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     followup_draft_body: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -140,6 +142,8 @@ class Application(Base):
             "last_email_at": self.last_email_at.isoformat() if self.last_email_at else None,
             "last_email_subject": self.last_email_subject,
             "last_email_summary": self.last_email_summary,
+            "gmail_message_id": self.gmail_message_id,
+            "sent_email_at": self.sent_email_at.isoformat() if self.sent_email_at else None,
             "followup_draft_id": self.followup_draft_id,
             "followup_draft_body": self.followup_draft_body,
             "interview_prep": prep_data,
@@ -193,6 +197,8 @@ def _ensure_schema_columns(engine: Any) -> None:
         ("application_type", "VARCHAR(20) DEFAULT 'OFFRE'"),
         ("ats_match_score", "INTEGER"),
         ("fact_check_passed", "BOOLEAN DEFAULT 1"),
+        ("gmail_message_id", "VARCHAR(120)"),
+        ("sent_email_at", "DATETIME"),
     ]
     with engine.begin() as conn:
         for col_name, col_def in migrations:

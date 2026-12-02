@@ -1,23 +1,23 @@
 """
 Agent_MailTracker: Secure Gmail API (OAuth2) inbox monitor, response classifier,
-14-day follow-up draft generator, and SQLite status updater.
-
-100% PRODUCTION MODE:
-- Zero fake/demo emails: connects exclusively to Gmail OAuth2 (`credentials.json` + `token.json`).
-- Uses `gmail.readonly` and `gmail.compose` scopes only — never stores plaintext passwords.
+autonomous email sender with ATS PDF CV attachment (`gmail.send` scope),
+anti-duplicate & daily-cap guardrails, and 14-day follow-up automation.
 """
 
 from __future__ import annotations
 
 import base64
+import random
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings, load_master_profile
@@ -27,13 +27,45 @@ from app.llm import LocalLLMClient
 GMAIL_SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/gmail.send",
 ]
+
+ALREADY_SENT_STATUSES = {
+    ApplicationStatus.POSTULE_AUTO.value,
+    ApplicationStatus.ACCUSE_RECEPTION.value,
+    ApplicationStatus.ENTRETIEN_POSITIF.value,
+    ApplicationStatus.REFUS.value,
+}
 
 
 def _normalize(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text or "")
     ascii_only = "".join(c for c in nfkd if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", ascii_only.lower()).strip()
+
+
+def _build_mime_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    attachment_path: str | Path | None = None,
+) -> EmailMessage:
+    msg = EmailMessage()
+    if to_email:
+        msg["To"] = to_email
+    msg["Subject"] = subject
+    msg.set_content(body)
+
+    if attachment_path:
+        pdf_path = Path(attachment_path)
+        if pdf_path.exists():
+            msg.add_attachment(
+                pdf_path.read_bytes(),
+                maintype="application",
+                subtype="pdf",
+                filename=pdf_path.name,
+            )
+    return msg
 
 
 @dataclass(frozen=True)
@@ -186,11 +218,12 @@ class EmailResponseClassifier:
 
 
 def build_followup_draft_text(application: Application, candidate_name: str) -> tuple[str, str]:
-    subject = f"Relance candidature — {application.title} ({candidate_name})"
+    subject = f"Relance candidature Alternance 3 ans ESME — {application.title} ({candidate_name})"
     body = (
         f"Madame, Monsieur,\n\n"
-        f"Je me permets de revenir vers vous suite à ma candidature déposée il y a deux semaines pour le poste "
-        f"« {application.title} » chez {application.company} (contrat d'apprentissage ingénieur 2 à 3 ans, rentrée septembre 2027).\n\n"
+        f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité), "
+        f"je me permets de revenir vers vous suite à ma candidature déposée il y a deux semaines pour le poste "
+        f"« {application.title} » chez {application.company} (contrat d'alternance de 3 ans, rentrée septembre 2027).\n\n"
         f"Toujours très motivé à l'idée de rejoindre vos équipes en {application.domain}, je reste à votre entière "
         f"disposition pour tout complément d'information ou pour convenir d'un premier échange.\n\n"
         f"Bien cordialement,\n{candidate_name}"
@@ -199,7 +232,7 @@ def build_followup_draft_text(application: Application, candidate_name: str) -> 
 
 
 class AgentMailTracker:
-    """Monitors Gmail via OAuth2 (local credentials.json), classifies replies, and creates 14-day follow-up drafts."""
+    """Monitors Gmail via OAuth2, classifies replies, sends application emails safely with PDF CV, and handles J+14 follow-ups."""
 
     def __init__(
         self,
@@ -280,15 +313,18 @@ class AgentMailTracker:
                     continue
         return ""
 
-    def _create_gmail_draft(self, service: Any, to_email: str, subject: str, body: str) -> str | None:
+    def _create_gmail_draft(
+        self,
+        service: Any,
+        to_email: str,
+        subject: str,
+        body: str,
+        attachment_path: str | Path | None = None,
+    ) -> str | None:
         if service is None:
             return None
         try:
-            msg = EmailMessage()
-            msg.set_content(body)
-            if to_email:
-                msg["To"] = to_email
-            msg["Subject"] = subject
+            msg = _build_mime_email(to_email, subject, body, attachment_path)
             encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
             draft = (
                 service.users()
@@ -300,12 +336,160 @@ class AgentMailTracker:
         except Exception:
             return None
 
+    def count_emails_sent_today(self, db: Session) -> int:
+        start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        count = db.execute(
+            select(func.count(Application.id)).where(
+                Application.gmail_message_id.is_not(None),
+                Application.sent_email_at >= start_of_day,
+            )
+        ).scalar_one()
+        return int(count or 0)
+
+    def has_already_sent_to_company(self, db: Session, application: Application) -> bool:
+        """Anti-duplicate guardrail: verify no application/email was already sent for this company/offer."""
+        if application.gmail_message_id:
+            return True
+        norm_target = _normalize(application.company)
+        existing_sent = db.execute(
+            select(Application).where(
+                (Application.gmail_message_id.is_not(None))
+                | (Application.status.in_(ALREADY_SENT_STATUSES))
+            )
+        ).scalars().all()
+        for row in existing_sent:
+            if row.id == application.id and row.gmail_message_id is None and row.status not in ALREADY_SENT_STATUSES:
+                continue
+            if _normalize(row.company) == norm_target:
+                return True
+        return False
+
+    def send_application_email(
+        self,
+        db: Session,
+        application: Application,
+        to_email: str,
+        subject: str,
+        body: str,
+        attachment_path: str | Path | None = None,
+        service: Any | None = None,
+        enforce_delay: bool = True,
+    ) -> dict[str, Any]:
+        """
+        Send a real email with PDF CV attachment via Gmail API (`users().messages().send()`)
+        when `AUTO_SEND_EMAILS=true`, protected by:
+          1. Anti-duplicate company/offer check in `applications.db`.
+          2. Daily cap (`MAX_DAILY_EMAILS`, default 20).
+          3. Randomized anti-spam delay (`EMAIL_MIN_DELAY_SECONDS`..`EMAIL_MAX_DELAY_SECONDS`).
+        Falls back to creating a Gmail draft if `AUTO_SEND_EMAILS=false` or `to_email` is empty.
+        """
+        gmail_svc = service if service is not None else self._get_gmail_service()
+        application.followup_draft_body = f"À : {to_email or '(portail / destinataire à préciser)'}\nObjet : {subject}\n\n{body}"
+
+        # 1. Anti-duplicate guardrail
+        if self.has_already_sent_to_company(db, application):
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"[ANTI-DOUBLON] Envoi bloqué pour {application.company} : une candidature a déjà été envoyée.",
+                level="WARN",
+            )
+            return {"sent": False, "reason": "duplicate_blocked", "gmail_message_id": None}
+
+        # 2. If AUTO_SEND_EMAILS is disabled or no recipient email -> create draft only
+        if not self.settings.auto_send_emails or not (to_email or "").strip():
+            draft_id = self._create_gmail_draft(
+                gmail_svc,
+                to_email=to_email or "",
+                subject=subject,
+                body=body,
+                attachment_path=attachment_path,
+            )
+            application.followup_draft_id = draft_id
+            db.commit()
+            db.refresh(application)
+            return {
+                "sent": False,
+                "reason": "draft_only" if not self.settings.auto_send_emails else "missing_recipient_email",
+                "draft_id": draft_id,
+                "gmail_message_id": None,
+            }
+
+        # 3. Daily cap guardrail
+        sent_today = self.count_emails_sent_today(db)
+        if sent_today >= self.settings.max_daily_emails:
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"[PLAFOND QUOTIDIEN] Limite MAX_DAILY_EMAILS={self.settings.max_daily_emails} atteinte — envoi reporté pour {application.company}.",
+                level="WARN",
+            )
+            return {"sent": False, "reason": "daily_limit_reached", "gmail_message_id": None}
+
+        if gmail_svc is None:
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"[GMAIL NON CONNECTÉ] Impossible d'envoyer l'email pour {application.company} (vérifiez credentials.json / token.json avec le scope gmail.send).",
+                level="WARN",
+            )
+            return {"sent": False, "reason": "gmail_not_connected", "gmail_message_id": None}
+
+        # 4. Anti-spam randomized pacing between consecutive emails
+        if enforce_delay and sent_today > 0 and self.settings.email_max_delay_seconds > 0:
+            low = max(0, self.settings.email_min_delay_seconds)
+            high = max(low, self.settings.email_max_delay_seconds)
+            if high > 0:
+                time.sleep(random.uniform(low, high))
+
+        # 5. Send real MIME email with PDF CV attachment via Gmail API
+        try:
+            msg = _build_mime_email(to_email.strip(), subject, body, attachment_path)
+            encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
+            sent_resp = (
+                gmail_svc.users()
+                .messages()
+                .send(userId="me", body={"raw": encoded})
+                .execute()
+            )
+            msg_id = str(sent_resp.get("id") or "")
+            now = datetime.now(timezone.utc)
+            application.gmail_message_id = msg_id or f"sent-{application.id}"
+            application.sent_email_at = now
+            application.applied_at = now
+            application.status = ApplicationStatus.POSTULE_AUTO.value
+            application.action_required_reason = None
+            application.last_email_subject = subject[:290]
+            application.last_email_summary = f"Email envoyé automatiquement à {to_email} (ID Gmail : {application.gmail_message_id})."
+            db.commit()
+            db.refresh(application)
+
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"[EMAIL ENVOYÉ AUTO] Candidature + CV PDF envoyés à {to_email} pour {application.company} (gmail_message_id={application.gmail_message_id}).",
+                level="SUCCESS",
+            )
+            return {
+                "sent": True,
+                "reason": "sent",
+                "gmail_message_id": application.gmail_message_id,
+            }
+        except Exception as exc:
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"[ERREUR ENVOI GMAIL] {application.company} ({to_email}) : {str(exc)[:180]}",
+                level="ERROR",
+            )
+            return {"sent": False, "reason": f"send_error: {exc}", "gmail_message_id": None}
+
     def sync(
         self,
         db: Session,
         incoming_emails: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
-        """Synchronize real Gmail OAuth2 replies (never invents demo emails) and flag 14-day follow-ups."""
+        """Synchronize real Gmail OAuth2 replies (zero mock emails) and flag 14-day follow-ups."""
         apps = db.execute(select(Application)).scalars().all()
         service = self._get_gmail_service() if incoming_emails is None else None
 
@@ -318,7 +502,7 @@ class AgentMailTracker:
             log_agent_event(
                 db,
                 "Agent_MailTracker",
-                "API Gmail OAuth2 non configurée (credentials.json absent à la racine) — aucun email simulé, vérifiez le guide README.",
+                "API Gmail OAuth2 non configurée (credentials.json absent à la racine) — aucun email simulé.",
                 level="WARN",
             )
 
@@ -382,7 +566,7 @@ class AgentMailTracker:
 
         # Check 14-day silence rule -> RELANCE_REQUISE + Gmail follow-up draft
         profile = load_master_profile(self.settings)
-        candidate_name = profile.get("identity", {}).get("full_name", "Candidat Ingénieur")
+        candidate_name = profile.get("identity", {}).get("full_name", "Candidat Ingénieur ESME")
         threshold = now - timedelta(days=self.settings.gmail_followup_days)
 
         for app in apps:
@@ -405,19 +589,20 @@ class AgentMailTracker:
                     to_email="",
                     subject=draft_subject,
                     body=draft_body,
+                    attachment_path=app.cv_pdf_path,
                 )
                 app.status = ApplicationStatus.RELANCE_REQUISE.value
                 app.followup_draft_id = draft_id or f"local-draft-{app.id}"
                 app.followup_draft_body = f"Objet : {draft_subject}\n\n{draft_body}"
                 app.last_email_summary = (
-                    f"Aucune réponse après {self.settings.gmail_followup_days} jours — brouillon de relance généré."
+                    f"Aucune réponse après {self.settings.gmail_followup_days} jours — relance préparée."
                 )
                 db.commit()
                 followup_ids.append(app.id)
                 log_agent_event(
                     db,
                     "Agent_MailTracker",
-                    f"[RELANCE REQUISE] {app.company} (> {self.settings.gmail_followup_days}j sans réponse) — brouillon généré.",
+                    f"[RELANCE REQUISE] {app.company} (> {self.settings.gmail_followup_days}j sans réponse) — relance créée.",
                     level="WARN",
                 )
 

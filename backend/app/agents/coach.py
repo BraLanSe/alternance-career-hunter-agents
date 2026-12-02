@@ -308,7 +308,8 @@ class AgentCoach:
                 "Collaboration transversale entre équipes ingénierie, exploitation terrain et sécurité sur un cycle de 24 à 36 mois (rentrée septembre 2027).",
             ],
             "pitch_30s": (
-                f"Bonjour, je suis {candidate_name}, candidat à une alternance d'ingénieur de 2 à 3 ans "
+                f"Bonjour, je suis {candidate_name}, étudiant en cycle ingénieur à l'ESME "
+                f"(École Spéciale de Mécanique et d'Électricité), à la recherche d'un contrat d'alternance de 3 ans "
                 f"(rentrée septembre 2027) chez {application.company} en {application.domain}. "
                 f"{verified_summary} Je souhaite mettre à profit mon parcours terrain{tech_clause} "
                 f"au sein de vos équipes en Île-de-France."

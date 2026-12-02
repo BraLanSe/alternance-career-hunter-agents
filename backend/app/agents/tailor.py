@@ -338,6 +338,8 @@ class AgentTailor:
             prompt = (
                 "Reformule en 3 lignes maximum (français professionnel, optimisé ATS) le profil du candidat "
                 f"pour le poste « {application.title} » chez {application.company} ({application.domain}).\n"
+                "Statut académique autorisé : Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique "
+                "et d'Électricité), recherche d'une alternance de 3 ans à la rentrée septembre 2027.\n"
                 "RÈGLE ANTI-HALLUCINATION ABSOLUE : utilise UNIQUEMENT les faits, diplômes, entreprises, dates et technologies "
                 "présents dans le CV source ci-dessous. N'invente AUCUNE technologie, AUCUNE certification, AUCUNE entreprise.\n\n"
                 f"Mots-clés vérifiés à valoriser : {kw_str}\n"
@@ -355,10 +357,11 @@ class AgentTailor:
         base = src.summary or "Diplômé d'un BUT Informatique (Bac+3) orienté systèmes, réseaux, sécurité et automatisation."
         if kw_str:
             return (
-                f"{base} Candidat à une alternance d'ingénieur (2 à 3 ans, rentrée septembre 2027) "
-                f"en {application.domain} chez {application.company}, mobilisant directement mes compétences vérifiées en {kw_str}."
+                f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité) — "
+                f"Alternance 3 ans (Rentrée Septembre 2027). {base} "
+                f"Candidat en {application.domain} chez {application.company}, mobilisant mes compétences vérifiées en {kw_str}."
             )
-        return base
+        return f"Étudiant en cycle ingénieur à l'ESME — Alternance 3 ans (Rentrée Septembre 2027). {base}"
 
     def _build_cover_letter(
         self,
@@ -374,7 +377,8 @@ class AgentTailor:
             kind = "candidature spontanée" if is_spontaneous else f"candidature au poste « {application.title} »"
             prompt = (
                 f"Rédige un message de {kind} concis (120-160 mots, français professionnel) "
-                f"pour une alternance d'ingénieur de 2 à 3 ans (rentrée septembre 2027) en Île-de-France "
+                f"pour un étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité) "
+                f"recherchant un contrat d'alternance de 3 ans (apprentissage) à la rentrée septembre 2027 en Île-de-France "
                 f"chez {application.company} (secteur {application.sector}, domaine {application.domain}).\n"
                 "RÈGLE STRICTE : n'invente aucune expérience, technologie ou diplôme absent du CV source.\n"
                 f"Technologies vérifiées du candidat : {kw_str}\n"
@@ -395,21 +399,23 @@ class AgentTailor:
             else "mon expérience terrain en support IT et développement"
         )
         opening = (
-            f"Je vous adresse ma candidature spontanée pour une alternance d'ingénieur de 2 à 3 ans "
-            f"(rentrée septembre 2027) en {application.domain} au sein des équipes de {application.company} en Île-de-France."
+            f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité), "
+            f"je vous adresse ma candidature spontanée pour un contrat d'alternance de 3 ans (apprentissage, "
+            f"rentrée septembre 2027) en {application.domain} au sein des équipes de {application.company} en Île-de-France."
             if is_spontaneous
-            else f"Je vous soumets ma candidature pour le poste « {application.title} » au sein de {application.company} "
-            f"(contrat d'apprentissage ingénieur de 2 à 3 ans, rentrée septembre 2027 en Île-de-France)."
+            else f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité), "
+            f"je vous soumets ma candidature pour le poste « {application.title} » au sein de {application.company} "
+            f"(contrat d'apprentissage de 3 ans, rentrée septembre 2027 en Île-de-France)."
         )
 
         return (
             f"Madame, Monsieur,\n\n"
             f"{opening}\n\n"
-            f"Issu d'un BUT Informatique (Bac+3) et admis en cycle ingénieur, je m'appuie sur {exp_clause} "
+            f"Diplômé d'un BUT Informatique (Bac+3), je m'appuie sur {exp_clause} "
             f"ainsi que sur mes réalisations concrètes en {kw_str}. Mon parcours m'a habitué aux environnements "
             f"critiques exigeant rigueur opérationnelle, sens du diagnostic et automatisation fiable.\n\n"
-            f"Rejoindre un client final de référence tel que {application.company} sur le long terme correspond "
-            f"pleinement à mon projet d'ingénieur en {application.domain}. Je suis à votre disposition pour un échange.\n\n"
+            f"Rejoindre un client final de référence tel que {application.company} sur un cycle de 3 ans correspond "
+            f"pleinement à mon projet d'ingénieur ESME en {application.domain}. Je suis à votre disposition pour un échange.\n\n"
             f"Cordialement,\n{full_name}"
         )
 
@@ -474,7 +480,7 @@ class AgentTailor:
         story.append(
             Paragraph(
                 escape(
-                    f"Alternance Ingénieur 2–3 ans (Rentrée Septembre 2027) | {application.domain} — {application.company}"
+                    f"Étudiant Cycle Ingénieur ESME — Alternance 3 ans (Rentrée Septembre 2027) | {application.domain}"
                 ),
                 subtitle_style,
             )

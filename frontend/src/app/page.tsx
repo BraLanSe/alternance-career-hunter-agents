@@ -40,6 +40,7 @@ export default function DashboardPage() {
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [domainFilter, setDomainFilter] = useState("ALL");
   const [appTypeFilter, setAppTypeFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState("match_score");
   const [searchFilter, setSearchFilter] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -64,6 +65,7 @@ export default function DashboardPage() {
           department: deptFilter,
           domain: domainFilter,
           application_type: appTypeFilter,
+          sort_by: sortBy,
           search: searchFilter,
         }),
         api.getKpis(),
@@ -85,7 +87,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, deptFilter, domainFilter, appTypeFilter, searchFilter]);
+  }, [statusFilter, deptFilter, domainFilter, appTypeFilter, sortBy, searchFilter]);
 
   useEffect(() => {
     loadAll();
@@ -312,17 +314,20 @@ export default function DashboardPage() {
         department={deptFilter}
         domain={domainFilter}
         appType={appTypeFilter}
+        sortBy={sortBy}
         search={searchFilter}
         onStatusChange={setStatusFilter}
         onDepartmentChange={setDeptFilter}
         onDomainChange={setDomainFilter}
         onAppTypeChange={setAppTypeFilter}
+        onSortByChange={setSortBy}
         onSearchChange={setSearchFilter}
         onReset={() => {
           setStatusFilter("ALL");
           setDeptFilter("ALL");
           setDomainFilter("ALL");
           setAppTypeFilter("ALL");
+          setSortBy("match_score");
           setSearchFilter("");
         }}
       />

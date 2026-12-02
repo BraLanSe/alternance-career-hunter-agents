@@ -39,6 +39,11 @@ export interface ApplicationItem {
   cover_letter: string | null;
   ats_match_score: number | null;
   fact_check_passed: boolean;
+  match_score: number | null;
+  match_reason: string | null;
+  contract_duration: string | null;
+  start_date_detected: string | null;
+  has_confirmation_screenshot?: boolean;
   applied_at: string | null;
   last_email_at: string | null;
   last_email_subject: string | null;
@@ -116,6 +121,7 @@ export const api = {
     department?: string;
     domain?: string;
     application_type?: string;
+    sort_by?: string;
     search?: string;
   }) => {
     const qs = new URLSearchParams();
@@ -125,6 +131,7 @@ export const api = {
     if (params?.application_type && params.application_type !== "ALL") {
       qs.set("application_type", params.application_type);
     }
+    if (params?.sort_by) qs.set("sort_by", params.sort_by);
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<ApplicationItem[]>(`/api/applications${suffix}`);

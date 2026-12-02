@@ -323,6 +323,7 @@ class AgentApplier:
                 self._safe_fill(page, selectors.get("phone"), identity.get("phone", ""))
                 self._safe_fill(page, selectors.get("school"), self.settings.academic_school_full)
                 self._safe_fill(page, selectors.get("cover_letter"), application.cover_letter or "")
+                self._fill_dynamic_controls(page, identity)
 
                 cv_uploaded = False
                 if application.cv_pdf_path and Path(application.cv_pdf_path).exists():
@@ -352,6 +353,7 @@ class AgentApplier:
                 # Autonomous submission when PLAYWRIGHT_AUTO_SUBMIT=true and submit button is visible
                 submit_sel = selectors.get("submit")
                 submitted = False
+                screenshot_path: Path | None = None
                 if self.settings.playwright_auto_submit and submit_sel:
                     try:
                         btn = page.locator(submit_sel).first
@@ -371,6 +373,7 @@ class AgentApplier:
                                     f"{post_gate} après soumission — validation manuelle requise.",
                                 )
                             submitted = True
+                            screenshot_path = self._capture_confirmation_screenshot(page, application)
                     except Exception:
                         submitted = False
 
@@ -380,16 +383,22 @@ class AgentApplier:
                     application.status = ApplicationStatus.POSTULE_AUTO.value
                     application.action_required_reason = None
                     application.applied_at = datetime.now(timezone.utc)
+                    if screenshot_path:
+                        application.confirmation_screenshot_path = str(screenshot_path)
                     db.commit()
                     db.refresh(application)
 
                     log_agent_event(
                         db,
                         "Agent_Applier",
-                        f"[POSTULÉ AUTO] Formulaire soumis automatiquement pour {application.company} (CV uploadé={cv_uploaded}, ESME Alternance 3 ans 2027).",
+                        f"[POSTULÉ AUTO] Formulaire soumis automatiquement pour {application.company} (CV uploadé={cv_uploaded}, capture={'OUI' if screenshot_path else 'NON'}).",
                         level="SUCCESS",
                     )
-                    return {"application_id": application.id, "status": application.status}
+                    return {
+                        "application_id": application.id,
+                        "status": application.status,
+                        "confirmation_screenshot": str(screenshot_path) if screenshot_path else None,
+                    }
 
                 # No submit button found on landing page -> try Gmail fallback or flag manual portal step
                 fb = self._try_gmail_fallback(
@@ -411,6 +420,55 @@ class AgentApplier:
                 application,
                 f"Validation manuelle requise sur le portail ({str(exc)[:130]}).",
             )
+
+    def _fill_dynamic_controls(self, page: Any, identity: dict[str, Any]) -> None:
+        """Dynamically fill common optional ATS fields: LinkedIn, GitHub, city, France dropdowns, RGPD checkboxes."""
+        extra_inputs = [
+            ("input[name*='linkedin' i], input[aria-label*='linkedin' i]", identity.get("linkedin", "")),
+            ("input[name*='github' i], input[aria-label*='github' i]", identity.get("github", "")),
+            ("input[name*='city' i], input[name*='ville' i], input[name*='location' i]", "Île-de-France"),
+            ("input[name*='availability' i], input[name*='disponibil' i]", "Septembre 2027 — Alternance 3 ans"),
+        ]
+        for sel, val in extra_inputs:
+            self._safe_fill(page, sel, val)
+
+        # Select 'France' on visible country dropdowns if present
+        try:
+            selects = page.locator("select")
+            for idx in range(min(selects.count(), 8)):
+                sel_loc = selects.nth(idx)
+                if not sel_loc.is_visible():
+                    continue
+                opts_text = sel_loc.inner_text().lower()
+                if "france" in opts_text:
+                    try:
+                        sel_loc.select_option(label="France")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+        # Check visible required RGPD / privacy consent checkboxes
+        try:
+            boxes = page.locator("input[type='checkbox'][required]")
+            for idx in range(min(boxes.count(), 4)):
+                cb = boxes.nth(idx)
+                if cb.is_visible() and not cb.is_checked():
+                    cb.check()
+        except Exception:
+            pass
+
+    def _capture_confirmation_screenshot(self, page: Any, application: Application) -> Path | None:
+        """Save a confirmation screenshot under output/confirmations/ (strictly gitignored)."""
+        try:
+            conf_dir = self.settings.resolve_path(self.settings.confirmations_dir)
+            conf_dir.mkdir(parents=True, exist_ok=True)
+            safe_comp = re.sub(r"[^a-zA-Z0-9]+", "_", application.company or "offre").strip("_")[:30]
+            out_path = conf_dir / f"confirm_{safe_comp}_{application.id}.png"
+            page.screenshot(path=str(out_path), full_page=False)
+            return out_path
+        except Exception:
+            return None
 
     def _safe_fill(self, page: Any, selector: str | None, value: str) -> None:
         if not selector or not value:

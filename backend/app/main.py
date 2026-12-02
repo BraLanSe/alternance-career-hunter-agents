@@ -106,6 +106,8 @@ def health_check() -> dict[str, Any]:
         "browser_session_ready": orchestrator.applier.has_persistent_session(),
         "cv_loaded": source_cv is not None,
         "cv_source_file": Path(source_cv.source_path).name if source_cv else None,
+        "min_match_score": cfg.min_match_score,
+        "auto_send_emails": cfg.auto_send_emails,
         "idf_departments": IDF_DEPARTMENTS,
         "target_domains": TARGET_DOMAINS,
     }
@@ -179,6 +181,7 @@ def list_applications(
     department: str | None = Query(default=None),
     domain: str | None = Query(default=None),
     application_type: str | None = Query(default=None),
+    sort_by: str | None = Query(default="match_score"),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
@@ -192,9 +195,15 @@ def list_applications(
     if application_type and application_type != "ALL":
         stmt = stmt.where(Application.application_type == application_type)
 
-    rows = db.execute(
-        stmt.order_by(Application.priority_alert.desc(), Application.id.desc())
-    ).scalars().all()
+    if sort_by == "recent":
+        order = (Application.priority_alert.desc(), Application.id.desc())
+    else:
+        order = (
+            Application.priority_alert.desc(),
+            Application.match_score.desc().nullslast(),
+            Application.id.desc(),
+        )
+    rows = db.execute(stmt.order_by(*order)).scalars().all()
     if search:
         q = search.lower().strip()
         rows = [

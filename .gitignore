@@ -18,6 +18,7 @@ browser_profile/
 output/*.pdf
 output/*.docx
 output/*.html
+output/confirmations/
 !output/.gitkeep
 
 # Local databases

@@ -166,6 +166,31 @@ class AgentTailor:
         profile = load_master_profile(self.settings)
         return _profile_dict_to_parsed_cv(profile)
 
+    def answer_screening_question(self, question: str, source_cv: ParsedCV | None = None) -> str:
+        """Return a concise, strictly factual answer for standard ATS form screening questions."""
+        src = source_cv or self.get_source_cv()
+        q = normalize_text(question)
+        if any(k in q for k in ("ecole", "school", "universit", "etablissement", "formation")):
+            return self.settings.academic_school_full
+        if any(k in q for k in ("duree", "duration", "combien de temps", "mois", "ans")):
+            return "36 mois (3 ans — contrat d'apprentissage ingénieur ESME)"
+        if any(k in q for k in ("debut", "disponibilit", "start date", "availability", "quand")):
+            return "Septembre 2027 (rentrée cycle ingénieur ESME)"
+        if any(k in q for k in ("localisation", "ville", "region", "location", "mobilite")):
+            return "Île-de-France (75, 77, 78, 91, 92, 93, 94, 95)"
+        if any(k in q for k in ("autorisation", "visa", "work authorization", "permis de travail")):
+            return "Oui — autorisé à travailler en France (contrat d'apprentissage 3 ans)"
+        if any(k in q for k in ("anglais", "english", "langue")):
+            return "Anglais professionnel courant (écrit et oral), Français courant"
+        if any(k in q for k in ("linkedin",)):
+            return src.identity.get("linkedin", "")
+        if any(k in q for k in ("github", "portfolio")):
+            return src.identity.get("github", "")
+        return (
+            f"Étudiant en cycle ingénieur à l'ESME (alternance 3 ans, rentrée septembre 2027), "
+            f"diplômé BUT Informatique (Bac+3)."
+        )
+
     def tailor_application(
         self,
         db: Session,

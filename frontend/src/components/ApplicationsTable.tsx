@@ -121,6 +121,7 @@ export function ApplicationsTable({
           <thead className="bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
             <tr>
               <th className="px-4 py-3.5 font-semibold">Type</th>
+              <th className="px-4 py-3.5 font-semibold">Score Match</th>
               <th className="px-4 py-3.5 font-semibold">Entreprise</th>
               <th className="px-4 py-3.5 font-semibold">Intitulé du poste & Domaine</th>
               <th className="px-4 py-3.5 font-semibold">Localisation (IDF)</th>
@@ -161,6 +162,39 @@ export function ApplicationsTable({
                       <p className="mt-1 text-[10px] font-medium text-emerald-300/90">
                         ATS {app.ats_match_score}% {app.fact_check_passed ? "✓" : ""}
                       </p>
+                    )}
+                  </td>
+
+                  {/* Score Match (%) + Justification Tooltip */}
+                  <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                    {app.match_score !== null && app.match_score !== undefined ? (
+                      <div className="group relative inline-block">
+                        <span
+                          title={app.match_reason || "Score d'adéquation profil"}
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold cursor-help ${
+                            app.match_score >= 80
+                              ? "border border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                              : app.match_score >= 70
+                                ? "border border-blue-500/45 bg-blue-500/15 text-blue-200"
+                                : "border border-slate-600 bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          {app.match_score} %
+                        </span>
+                        {app.match_reason && (
+                          <div className="pointer-events-none absolute left-0 top-full z-30 mt-1.5 hidden w-72 whitespace-normal rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-[11px] leading-relaxed text-slate-200 shadow-xl group-hover:block">
+                            <p className="font-semibold text-blue-300 mb-1">
+                              Justification Profile Matcher :
+                            </p>
+                            <p>{app.match_reason}</p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-500">—</span>
+                    )}
+                    {app.contract_duration && (
+                      <p className="mt-1 text-[10px] text-slate-400">{app.contract_duration}</p>
                     )}
                   </td>
 

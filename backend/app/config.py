@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     academic_school_full: str = "ESME (École Spéciale de Mécanique et d'Électricité)"
     academic_program: str = "Cycle Ingénieur — Alternance 3 ans — Rentrée Septembre 2027"
 
+    # Intelligent Profile Matcher threshold (only auto-apply when match_score >= min_match_score)
+    min_match_score: int = 70
+    confirmations_dir: str = str(PROJECT_ROOT / "output" / "confirmations")
+
     scout_interval_minutes: int = 360
     mail_sync_interval_minutes: int = 30
     enable_scheduler: bool = True

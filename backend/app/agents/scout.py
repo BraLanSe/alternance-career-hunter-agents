@@ -1,14 +1,16 @@
 """
-Agent_Scout: 100% live real-time collector for Île-de-France final-client engineering apprenticeships.
+Agent_Scout: Deep multi-site live collector & ProfileMatcher scorer for Île-de-France
+final-client engineering apprenticeships (Zero ESN, Zero mock data).
 
-ZERO MOCK DATA:
-- Queries real public ATS APIs (Greenhouse, Lever, SmartRecruiters) + Welcome to the Jungle &
-  direct career pages (JSON-LD JobPosting extraction).
-- Enforces the 3 strict Hard Constraints before storing in SQLite:
-  1. Île-de-France ONLY (75, 77, 78, 91, 92, 93, 94, 95)
-  2. ZERO ESN / Clients finaux uniquement
-  3. Target engineering domains (Cybersécurité, Cloud/Infra, Embarqué, Data Engineering, Énergie/Smart Grids)
-     with pure front-end web exclusion.
+Live sources queried:
+  - Greenhouse public JSON boards (`?content=true` full descriptions)
+  - Lever public JSON boards (`?mode=json` full descriptions + requirement lists)
+  - SmartRecruiters public API + per-posting detail fetch (full descriptions)
+  - Workday public CXS API for CAC40 / ETI Île-de-France final clients
+  - Welcome to the Jungle (WTTJ) public JSON-LD JobPosting parser
+
+Every offer is scored 0–100 via `ProfileMatcher` against `data/my_cv.pdf` and only offers
+passing all 4 hard constraints AND `match_score >= MIN_MATCH_SCORE` are saved for application.
 """
 
 from __future__ import annotations
@@ -24,10 +26,13 @@ from bs4 import BeautifulSoup
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.tailor import AgentTailor
 from app.config import SMIC_MONTHLY_GROSS_EUR, Settings, get_settings
 from app.database import Application, ApplicationStatus, ApplicationType, log_agent_event
 from app.filters import AntiESNFilter, IDFGeoFilter, RoleFilter
 from app.llm import LocalLLMClient
+from app.services.cv_parser import ParsedCV
+from app.services.profile_matcher import ProfileMatcher
 
 APPRENTICESHIP_KEYWORDS = (
     "alternance",
@@ -41,7 +46,6 @@ APPRENTICESHIP_KEYWORDS = (
     "work-study",
 )
 
-# Real public Greenhouse boards of product/final-client companies with Paris/IDF engineering offices
 GREENHOUSE_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("datadog", "Datadog", "Tech Produit / Cloud"),
     ("ledger", "Ledger", "Cybersécurité & Hardware"),
@@ -63,7 +67,6 @@ GREENHOUSE_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("voodoo", "Voodoo", "Tech Produit / Data"),
 ]
 
-# Real public Lever boards of Paris/IDF final-client companies
 LEVER_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("pennylane", "Pennylane", "FinTech Produit"),
     ("spendesk", "Spendesk", "FinTech Produit"),
@@ -74,7 +77,6 @@ LEVER_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("yousign", "Yousign", "Cybersécurité & Confiance Numérique"),
 ]
 
-# Real public SmartRecruiters boards of French CAC40 / ETI final clients in IDF
 SMARTRECRUITERS_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("Safran", "Safran", "Défense & Aéronautique"),
     ("Valeo", "Valeo", "Industrie & Mobilité"),
@@ -85,7 +87,16 @@ SMARTRECRUITERS_IDF_BOARDS: list[tuple[str, str, str]] = [
     ("Airbus", "Airbus", "Défense & Aéronautique"),
 ]
 
-# Real WTTJ company slugs for final clients in IDF (parsed via public JSON-LD / HTML)
+# Real public Workday CXS endpoints for major French CAC40 final-client employers in IDF
+WORKDAY_IDF_TENANTS: list[tuple[str, str, str, str, str]] = [
+    # (host, tenant, site, company_name, sector)
+    ("ag.wd3.myworkdayjobs.com", "ag", "Airbus", "Airbus", "Défense & Aéronautique"),
+    ("thales.wd3.myworkdayjobs.com", "thales", "Careers", "Thales", "Défense & Aéronautique"),
+    ("airliquidehr.wd3.myworkdayjobs.com", "airliquidehr", "AirLiquideExternalCareer", "Air Liquide", "Industrie & Énergie"),
+    ("michelinhr.wd3.myworkdayjobs.com", "michelinhr", "Michelin", "Michelin", "Industrie"),
+    ("valeo.wd3.myworkdayjobs.com", "valeo", "valeo_jobs", "Valeo", "Industrie & Mobilité"),
+]
+
 WTTJ_IDF_SLUGS: list[tuple[str, str, str]] = [
     ("rte", "RTE (Réseau de Transport d'Électricité)", "Énergie / Smart Grids"),
     ("enedis", "Enedis", "Énergie / Smart Grids"),
@@ -122,7 +133,7 @@ def _strip_html(raw: str) -> str:
 
 
 def _is_apprenticeship_offer(title: str, description: str = "") -> bool:
-    haystack = f"{title} {description[:500]}".lower()
+    haystack = f"{title} {description[:600]}".lower()
     return any(kw in haystack for kw in APPRENTICESHIP_KEYWORDS)
 
 
@@ -132,10 +143,6 @@ def estimate_alternance_salary(
     age: int = 22,
     year_in_cycle: int = 1,
 ) -> tuple[float, float, bool, str]:
-    """
-    Parse explicit gross monthly/annual salary from an offer, or estimate it using the
-    French statutory apprenticeship grid (age + year) + collective agreement uplift.
-    """
     cleaned = (salary_text or "").replace("\u202f", " ").replace("\u00a0", " ")
 
     monthly_matches = re.findall(
@@ -200,7 +207,7 @@ def estimate_alternance_salary(
 
 
 class AgentScout:
-    """Live real-time job collector enforcing IDF + Zero-ESN + Engineering Role constraints (zero mock data)."""
+    """Deep multi-site live collector + ProfileMatcher filter/scorer (zero mock data)."""
 
     def __init__(
         self,
@@ -209,19 +216,27 @@ class AgentScout:
         anti_esn_filter: AntiESNFilter | None = None,
         geo_filter: IDFGeoFilter | None = None,
         role_filter: RoleFilter | None = None,
+        profile_matcher: ProfileMatcher | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.llm = llm_client or LocalLLMClient(self.settings)
         self.anti_esn = anti_esn_filter or AntiESNFilter(llm_client=self.llm, settings=self.settings)
         self.geo_filter = geo_filter or IDFGeoFilter()
         self.role_filter = role_filter or RoleFilter()
+        self.matcher = profile_matcher or ProfileMatcher(
+            settings=self.settings,
+            llm_client=self.llm,
+            geo_filter=self.geo_filter,
+            anti_esn_filter=self.anti_esn,
+            role_filter=self.role_filter,
+        )
         self._headers = {
-            "User-Agent": "AlternanceCareerHunter/2.0 (Personal Engineering Apprenticeship Research; +https://github.com)",
+            "User-Agent": "AlternanceCareerHunter/2.2 (Engineering Apprenticeship Research)",
             "Accept": "application/json, text/html;q=0.9",
         }
 
     def fetch_live_offers(self, db: Session | None = None) -> list[RawJobOffer]:
-        """Query all live public ATS APIs and job boards. Never injects fake/mock offers."""
+        """Query all live public ATS APIs (Greenhouse, Lever, SmartRecruiters, Workday, WTTJ) with full page content."""
         collected: list[RawJobOffer] = []
         sources_stats: dict[str, int] = {}
 
@@ -237,6 +252,10 @@ class AgentScout:
         sources_stats["SmartRecruiters"] = len(sr)
         collected.extend(sr)
 
+        wd = self._scrape_workday_public_boards()
+        sources_stats["Workday"] = len(wd)
+        collected.extend(wd)
+
         wttj = self._scrape_wttj_public_pages()
         sources_stats["WTTJ"] = len(wttj)
         collected.extend(wttj)
@@ -246,7 +265,7 @@ class AgentScout:
             log_agent_event(
                 db,
                 "Agent_Scout",
-                f"Collecte en direct terminée ({len(collected)} annonces d'alternance brutes trouvées — {summary_str}).",
+                f"Analyse multi-sites terminée ({len(collected)} offres d'alternance brutes collectées — {summary_str}).",
                 level="INFO",
             )
         return collected
@@ -274,12 +293,12 @@ class AgentScout:
                                 sector=sector,
                                 title=title,
                                 location=loc,
-                                description=desc[:4000],
+                                description=desc[:6000],
                                 offer_url=job.get("absolute_url")
                                 or f"https://boards.greenhouse.io/{token}",
                                 source_portal="Greenhouse",
                                 ats_type="greenhouse",
-                                salary_text=desc[:1500],
+                                salary_text=desc[:2000],
                             )
                         )
                 except Exception:
@@ -299,7 +318,15 @@ class AgentScout:
                         continue
                     for post in postings:
                         title = post.get("text") or ""
-                        desc = _strip_html(post.get("descriptionPlain") or post.get("description") or "")
+                        extra_lists = " ".join(
+                            f"{lst.get('text', '')} {_strip_html(lst.get('content', ''))}"
+                            for lst in post.get("lists", [])
+                            if isinstance(lst, dict)
+                        )
+                        desc = (
+                            f"{_strip_html(post.get('descriptionPlain') or post.get('description') or '')} "
+                            f"{extra_lists}"
+                        ).strip()
                         if not _is_apprenticeship_offer(title, desc):
                             continue
                         loc = (post.get("categories") or {}).get("location") or ""
@@ -310,11 +337,11 @@ class AgentScout:
                                 sector=sector,
                                 title=title,
                                 location=loc,
-                                description=desc[:4000],
+                                description=desc[:6000],
                                 offer_url=post.get("hostedUrl") or f"https://jobs.lever.co/{slug}",
                                 source_portal="Lever",
                                 ats_type="lever",
-                                salary_text=desc[:1500],
+                                salary_text=desc[:2000],
                             )
                         )
                 except Exception:
@@ -322,13 +349,14 @@ class AgentScout:
         return results
 
     def _scrape_smartrecruiters_public_boards(self) -> list[RawJobOffer]:
+        """Fetch SmartRecruiters postings AND enrich each apprenticeship with its full detail description."""
         results: list[RawJobOffer] = []
         with httpx.Client(headers=self._headers, timeout=8.0, follow_redirects=True) as client:
             for slug, company_name, sector in SMARTRECRUITERS_IDF_BOARDS:
                 try:
                     resp = client.get(
                         f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
-                        params={"q": "alternance", "limit": 25},
+                        params={"q": "alternance", "limit": 20},
                     )
                     if resp.status_code != 200:
                         continue
@@ -337,11 +365,39 @@ class AgentScout:
                         if not _is_apprenticeship_offer(title):
                             continue
                         loc_obj = post.get("location") or {}
-                        city = loc_obj.get("city") or ""
-                        postal = loc_obj.get("postalCode") or ""
-                        region = loc_obj.get("region") or ""
-                        loc = " ".join(p for p in (city, postal, region) if p).strip()
+                        loc = " ".join(
+                            p
+                            for p in (
+                                loc_obj.get("city") or "",
+                                loc_obj.get("postalCode") or "",
+                                loc_obj.get("region") or "",
+                            )
+                            if p
+                        ).strip()
                         pid = post.get("id") or hashlib.md5(title.encode()).hexdigest()[:10]
+
+                        # Fetch full SmartRecruiters job description (missions + qualifications)
+                        full_desc = title
+                        apply_url = f"https://jobs.smartrecruiters.com/{slug}/{pid}"
+                        try:
+                            det = client.get(
+                                f"https://api.smartrecruiters.com/v1/companies/{slug}/postings/{pid}",
+                                timeout=6.0,
+                            )
+                            if det.status_code == 200:
+                                dj = det.json()
+                                apply_url = dj.get("applyUrl") or dj.get("postingUrl") or apply_url
+                                sections = (dj.get("jobAd") or {}).get("sections") or {}
+                                parts = [
+                                    _strip_html((sections.get(k) or {}).get("text", ""))
+                                    for k in ("jobDescription", "qualifications", "additionalInformation")
+                                ]
+                                joined = " ".join(p for p in parts if p).strip()
+                                if joined:
+                                    full_desc = joined
+                        except Exception:
+                            pass
+
                         results.append(
                             RawJobOffer(
                                 external_id=f"sr-{slug.lower()}-{pid}",
@@ -349,10 +405,70 @@ class AgentScout:
                                 sector=sector,
                                 title=title,
                                 location=loc,
-                                description=title,
-                                offer_url=f"https://jobs.smartrecruiters.com/{slug}/{pid}",
+                                description=full_desc[:6000],
+                                offer_url=apply_url,
                                 source_portal="SmartRecruiters",
                                 ats_type="smartrecruiters",
+                                salary_text=full_desc[:2000],
+                            )
+                        )
+                except Exception:
+                    continue
+        return results
+
+    def _scrape_workday_public_boards(self) -> list[RawJobOffer]:
+        """Query public Workday CXS JSON job search + full posting details for CAC40 IDF final clients."""
+        results: list[RawJobOffer] = []
+        wd_headers = {
+            **self._headers,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        with httpx.Client(headers=wd_headers, timeout=8.0, follow_redirects=True) as client:
+            for host, tenant, site, company_name, sector in WORKDAY_IDF_TENANTS:
+                try:
+                    search_url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+                    resp = client.post(
+                        search_url,
+                        json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "alternance"},
+                    )
+                    if resp.status_code != 200:
+                        continue
+                    for post in resp.json().get("jobPostings", []):
+                        title = post.get("title") or ""
+                        ext_path = post.get("externalPath") or ""
+                        loc = post.get("locationsText") or ""
+                        if not _is_apprenticeship_offer(title):
+                            continue
+
+                        full_desc = title
+                        if ext_path:
+                            try:
+                                det = client.get(
+                                    f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}",
+                                    timeout=6.0,
+                                )
+                                if det.status_code == 200:
+                                    info = det.json().get("jobPostingInfo") or {}
+                                    full_desc = _strip_html(info.get("jobDescription") or title)
+                                    loc = info.get("location") or loc
+                            except Exception:
+                                pass
+
+                        offer_url = f"https://{host}/fr-FR/{site}{ext_path}" if ext_path else f"https://{host}/{site}"
+                        jid = hashlib.md5(f"{tenant}-{ext_path or title}".encode()).hexdigest()[:12]
+                        results.append(
+                            RawJobOffer(
+                                external_id=f"wd-{tenant}-{jid}",
+                                company=company_name,
+                                sector=sector,
+                                title=title,
+                                location=loc,
+                                description=full_desc[:6000],
+                                offer_url=offer_url,
+                                source_portal="Workday",
+                                ats_type="workday",
+                                salary_text=full_desc[:2000],
                             )
                         )
                 except Exception:
@@ -360,7 +476,6 @@ class AgentScout:
         return results
 
     def _scrape_wttj_public_pages(self) -> list[RawJobOffer]:
-        """Parse public Welcome to the Jungle company jobs pages via embedded JSON-LD JobPosting tags."""
         results: list[RawJobOffer] = []
         with httpx.Client(headers=self._headers, timeout=7.0, follow_redirects=True) as client:
             for slug, company_name, sector in WTTJ_IDF_SLUGS:
@@ -405,11 +520,11 @@ class AgentScout:
                                     sector=sector,
                                     title=title,
                                     location=loc,
-                                    description=desc[:4000],
+                                    description=desc[:6000],
                                     offer_url=job_url,
                                     source_portal="Welcome to the Jungle",
                                     ats_type="wttj",
-                                    salary_text=desc[:1500],
+                                    salary_text=desc[:2000],
                                 )
                             )
                 except Exception:
@@ -420,61 +535,64 @@ class AgentScout:
         self,
         db: Session,
         raw_offers: list[RawJobOffer] | None = None,
+        source_cv: ParsedCV | None = None,
     ) -> dict[str, Any]:
-        """Execute live scouting, enforce all 3 hard constraints, and store ONLY genuine verified offers."""
+        """Execute live multi-site scouting, score every offer via ProfileMatcher, and save offers >= MIN_MATCH_SCORE."""
         self.anti_esn.reload()
         offers = raw_offers if raw_offers is not None else self.fetch_live_offers(db=db)
+        cv = source_cv or AgentTailor(settings=self.settings, llm_client=self.llm).get_source_cv()
 
         log_agent_event(
             db,
             "Agent_Scout",
-            f"Filtrage strict en cours sur {len(offers)} offre(s) en direct (IDF 75-95 + Zéro ESN + 5 domaines ingénieur).",
+            f"Scoring ProfileMatcher sur {len(offers)} offre(s) en direct (seuil MIN_MATCH_SCORE={self.settings.min_match_score}%).",
         )
 
         discovered_ids: list[int] = []
-        rejected: list[dict[str, str]] = []
+        rejected: list[dict[str, Any]] = []
+        below_threshold: list[dict[str, Any]] = []
         skipped_existing = 0
 
         for offer in offers:
-            # 1. Hard Constraint #1: Geographic Île-de-France filter
-            geo = self.geo_filter.check(offer.location, offer.description)
-            if not geo.is_valid_idf:
+            match = self.matcher.evaluate(
+                company=offer.company,
+                title=offer.title,
+                location=offer.location,
+                description=offer.description,
+                source_cv=cv,
+            )
+
+            if not match.is_eligible:
                 rejected.append(
-                    {"company": offer.company, "title": offer.title, "filter": "GEO_IDF", "reason": geo.reason}
+                    {
+                        "company": offer.company,
+                        "title": offer.title,
+                        "filter": match.rejected_by or "FILTER",
+                        "reason": match.match_reason,
+                    }
                 )
                 log_agent_event(
                     db,
                     "Agent_Scout",
-                    f"[REJET GEO] {offer.company} — {offer.title} ({geo.reason})",
+                    f"[REJET {match.rejected_by}] {offer.company} — {offer.title} ({match.match_reason})",
                     level="WARN",
                 )
                 continue
 
-            # 2. Hard Constraint #2: Zero-ESN filter
-            esn = self.anti_esn.evaluate(offer.company, offer.title, offer.description)
-            if not esn.is_allowed:
-                rejected.append(
-                    {"company": offer.company, "title": offer.title, "filter": "ANTI_ESN", "reason": esn.reason}
+            if not match.passes_threshold:
+                below_threshold.append(
+                    {
+                        "company": offer.company,
+                        "title": offer.title,
+                        "match_score": match.match_score,
+                        "reason": match.match_reason,
+                    }
                 )
                 log_agent_event(
                     db,
                     "Agent_Scout",
-                    f"[REJET ANTI-ESN] {offer.company} — {offer.title} ({esn.reason})",
-                    level="WARN",
-                )
-                continue
-
-            # 3. Hard Constraint #3: Role & target domain filter
-            role = self.role_filter.check(offer.title, offer.description)
-            if not role.is_allowed:
-                rejected.append(
-                    {"company": offer.company, "title": offer.title, "filter": "ROLE", "reason": role.reason}
-                )
-                log_agent_event(
-                    db,
-                    "Agent_Scout",
-                    f"[REJET RÔLE] {offer.company} — {offer.title} ({role.reason})",
-                    level="WARN",
+                    f"[SCORE INSUFFISANT {match.match_score}% < {self.settings.min_match_score}%] {offer.company} — {offer.title}",
+                    level="INFO",
                 )
                 continue
 
@@ -482,24 +600,32 @@ class AgentScout:
                 select(Application).where(Application.external_id == offer.external_id)
             ).scalar_one_or_none()
             if existing is not None:
+                # Refresh match score/reason on existing row if missing
+                if existing.match_score is None:
+                    existing.match_score = match.match_score
+                    existing.match_reason = match.match_reason
+                    existing.contract_duration = match.contract_duration
+                    existing.start_date_detected = match.start_date_detected
+                    db.commit()
                 skipped_existing += 1
                 continue
 
             monthly, annual, is_est, salary_note = estimate_alternance_salary(
-                offer.salary_text, sector=offer.sector
+                offer.salary_text or offer.description, sector=offer.sector
             )
 
+            assert match.geo is not None and match.esn is not None and match.role is not None
             app_row = Application(
                 external_id=offer.external_id,
                 application_type=ApplicationType.OFFRE.value,
                 company=offer.company,
-                company_badge=esn.company_badge,
+                company_badge=match.esn.company_badge,
                 sector=offer.sector,
                 title=offer.title,
-                domain=role.domain,
-                city=geo.city,
-                department_code=geo.department_code,
-                department_name=geo.department_name,
+                domain=match.role.domain,
+                city=match.geo.city,
+                department_code=match.geo.department_code,
+                department_name=match.geo.department_name,
                 salary_monthly_gross=monthly,
                 salary_annual_gross=annual,
                 salary_is_estimated=is_est,
@@ -508,6 +634,10 @@ class AgentScout:
                 ats_type=offer.ats_type,
                 offer_url=offer.offer_url,
                 description=offer.description,
+                match_score=match.match_score,
+                match_reason=match.match_reason,
+                contract_duration=match.contract_duration,
+                start_date_detected=match.start_date_detected,
                 status=ApplicationStatus.DISCOVERED.value,
             )
             db.add(app_row)
@@ -518,22 +648,24 @@ class AgentScout:
             log_agent_event(
                 db,
                 "Agent_Scout",
-                f"[OFFRE LIVE RETENUE] {offer.company} ({geo.city} {geo.department_code}) — {role.domain} — {int(monthly)} €/mois brut",
+                f"[MATCH {match.match_score}% RETENU] {offer.company} ({match.geo.city} {match.geo.department_code}) — {match.role.domain} — {int(monthly)} €/mois",
                 level="SUCCESS",
             )
 
         summary = {
             "scanned": len(offers),
             "accepted_new": len(discovered_ids),
+            "below_threshold_count": len(below_threshold),
             "skipped_existing": skipped_existing,
             "rejected_count": len(rejected),
             "discovered_ids": discovered_ids,
             "rejected": rejected,
+            "below_threshold": below_threshold,
         }
         log_agent_event(
             db,
             "Agent_Scout",
-            f"Cycle Scout live terminé : {len(discovered_ids)} nouvelle(s) offre(s) retenue(s), {len(rejected)} rejetée(s), {skipped_existing} déjà suivie(s).",
+            f"Cycle Scout terminé : {len(discovered_ids)} offre(s) >= {self.settings.min_match_score}%, {len(below_threshold)} sous le seuil, {len(rejected)} rejetée(s), {skipped_existing} déjà suivie(s).",
             level="INFO",
         )
         return summary

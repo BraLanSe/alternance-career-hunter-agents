@@ -192,6 +192,13 @@ class AgentSpontaneous:
                 ats_type=target.get("ats_type") or "workday",
                 offer_url=target.get("spontaneous_url") or "",
                 description=description,
+                match_score=85,
+                match_reason=(
+                    f"Cible prioritaire IDF ({esn.company_badge}) · Domaine aligné : {best_domain} · "
+                    f"Format ESME Alternance 3 ans (Rentrée Septembre 2027)"
+                ),
+                contract_duration="36 mois (3 ans)",
+                start_date_detected="Septembre 2027",
                 status=ApplicationStatus.DISCOVERED.value,
             )
             db.add(app_row)

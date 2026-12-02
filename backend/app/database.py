@@ -82,6 +82,11 @@ class Application(Base):
     cover_letter: Mapped[str | None] = mapped_column(Text, nullable=True)
     ats_match_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fact_check_passed: Mapped[bool] = mapped_column(Boolean, default=True)
+    match_score: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    match_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_duration: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    start_date_detected: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    confirmation_screenshot_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -138,6 +143,14 @@ class Application(Base):
             "cover_letter": self.cover_letter,
             "ats_match_score": self.ats_match_score,
             "fact_check_passed": self.fact_check_passed,
+            "match_score": self.match_score,
+            "match_reason": self.match_reason,
+            "contract_duration": self.contract_duration,
+            "start_date_detected": self.start_date_detected,
+            "confirmation_screenshot_path": self.confirmation_screenshot_path,
+            "has_confirmation_screenshot": bool(
+                self.confirmation_screenshot_path and Path(self.confirmation_screenshot_path).exists()
+            ),
             "applied_at": self.applied_at.isoformat() if self.applied_at else None,
             "last_email_at": self.last_email_at.isoformat() if self.last_email_at else None,
             "last_email_subject": self.last_email_subject,
@@ -199,6 +212,11 @@ def _ensure_schema_columns(engine: Any) -> None:
         ("fact_check_passed", "BOOLEAN DEFAULT 1"),
         ("gmail_message_id", "VARCHAR(120)"),
         ("sent_email_at", "DATETIME"),
+        ("match_score", "INTEGER"),
+        ("match_reason", "TEXT"),
+        ("contract_duration", "VARCHAR(80)"),
+        ("start_date_detected", "VARCHAR(80)"),
+        ("confirmation_screenshot_path", "VARCHAR(500)"),
     ]
     with engine.begin() as conn:
         for col_name, col_def in migrations:

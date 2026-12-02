@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings, load_master_profile
+from app.config import Settings, get_settings, load_esme_school_info, load_master_profile
 from app.database import Application, log_agent_event
 from app.llm import LocalLLMClient
 
@@ -284,42 +284,59 @@ class AgentCoach:
         domain_qa = DOMAIN_TECHNICAL_QA.get(
             application.domain, DOMAIN_TECHNICAL_QA["Cloud & Infrastructure Réseau"]
         )
+        esme = load_esme_school_info(self.settings)
+        cal = esme.get("calendar_3_years", {})
+        a1 = cal.get("A1", {})
+        a2 = cal.get("A2", {})
+        a3 = cal.get("A3", {})
+
         candidate_name = profile.get("identity", {}).get("full_name", "le candidat")
         verified_summary = (profile.get("summary") or "").strip()
         verified_techs = profile.get("verified_entities", {}).get("technologies", [])
         tech_clause = (
-            f" et mes compétences vérifiées ({', '.join(verified_techs[:6])})"
+            f" ({', '.join(verified_techs[:6])})"
             if verified_techs
             else ""
         )
 
+        esme_rhythm_summary = (
+            f"{esme.get('school_name', 'ESME')} ({esme.get('accreditation', 'CTI')}) : "
+            f"A1 = {a1.get('semester_1', {}).get('company_weeks', 11)} sem. S1 + "
+            f"{a1.get('semester_2', {}).get('company_weeks', 9)} sem. S2 + "
+            f"{a1.get('semester_2', {}).get('international_company_weeks', 12)} sem. à l'international ; "
+            f"A2 = {a2.get('semester_3', {}).get('company_weeks', 17)} sem. S3 + "
+            f"{a2.get('semester_4', {}).get('company_weeks', 18)} sem. S4 (études & projets) ; "
+            f"A3 = {a3.get('semester_5', {}).get('company_weeks', 16)} sem. S5 + "
+            f"{a3.get('semester_6', {}).get('company_weeks', 22)} sem. S6 (gestion de projet). "
+            f"{esme.get('funding', 'Financement OPCO')}."
+        )
+
         return {
-            "generated_by": "Agent_Coach (Moteur Expert Métier — Ancré sur le CV réel)",
+            "generated_by": "Agent_Coach (Moteur Expert Métier — Ancré sur le CV réel & ESME)",
+            "esme_rhythm_summary": esme_rhythm_summary,
             "company_overview": (
-                f"{application.company} est un client final majeur du secteur « {application.sector} », "
-                f"implanté en Île-de-France ({application.city}, {application.department_code} — {application.department_name}). "
-                f"Contrairement à une ESN, l'entreprise conçoit, exploite et sécurise ses propres systèmes critiques dans la durée, "
-                f"ce qui offre à un apprenti ingénieur (2 à 3 ans) une vraie montée en responsabilités sur des infrastructures réelles."
+                f"{application.company} ({application.company_badge}) évolue dans le secteur « {application.sector} », "
+                f"en Île-de-France ({application.city}, {application.department_code} — {application.department_name}). "
+                f"L'enjeu de l'entretien est de montrer votre capacité à monter en autonomie sur 3 ans grâce au rythme progressif de l'ESME."
             ),
             "role_technical_stakes": [
-                f"Maîtrise opérationnelle des enjeux {application.domain} décrits dans l'offre : {application.title}.",
+                f"Maîtrise opérationnelle des enjeux {application.domain} : {application.title}.",
                 "Fiabilité, sécurité et maintenabilité sur des environnements critiques en production (MCO/MCS).",
-                "Capacité à automatiser et diagnostiquer rigoureusement les incidents sur des systèmes réels.",
-                "Collaboration transversale entre équipes ingénierie, exploitation terrain et sécurité sur un cycle de 24 à 36 mois (rentrée septembre 2027).",
+                "Automatisation et diagnostic rigoureux sur systèmes réels.",
+                f"Montée en responsabilité progressive sur 3 ans (ESME 2027–2030) : {esme.get('recruiter_value_proposition', '')}",
             ],
             "pitch_30s": (
-                f"Bonjour, je suis {candidate_name}, étudiant en cycle ingénieur à l'ESME "
-                f"(École Spéciale de Mécanique et d'Électricité), à la recherche d'un contrat d'alternance de 3 ans "
-                f"(rentrée septembre 2027) chez {application.company} en {application.domain}. "
-                f"{verified_summary} Je souhaite mettre à profit mon parcours terrain{tech_clause} "
-                f"au sein de vos équipes en Île-de-France."
+                f"Bonjour, je suis {candidate_name}. Diplômé d'un BUT Informatique, j'intègre le cycle ingénieur "
+                f"en apprentissage de l'{esme.get('short_name', 'ESME')} à la rentrée de septembre 2027 pour 3 ans "
+                f"(spécialisation {esme.get('specialization', 'SI, Cloud, Data, Cybersécurité et Réseau')}). "
+                f"{verified_summary} Je souhaite m'investir sur le long terme chez {application.company} en {application.domain}{tech_clause}."
             ).strip(),
             "technical_questions": domain_qa[:10],
             "recruiter_questions": [
                 f"Quels seront les grands chantiers techniques prioritaires de l'équipe {application.domain} sur la période 2027-2030 ?",
-                "Comment s'organise la montée en autonomie d'un apprenti ingénieur entre la 1ère et la 3ème année au sein de votre direction ?",
+                "Comment s'organise la montée en autonomie d'un apprenti ingénieur ESME entre la 1re année opérationnelle et la 3e année (gestion de projet) ?",
                 "Quels outils de supervision, d'automatisation et de sécurité l'équipe utilise-t-elle au quotidien ?",
-                "Comment se déroule l'interaction entre votre équipe et les équipes terrain / production lors d'un incident critique ?",
-                "Quelles sont les perspectives d'embauche en CDI à l'issue du contrat d'apprentissage chez " + application.company + " ?",
+                "Avez-vous des filiales ou équipes partenaires à l'étranger pouvant accueillir le séjour entreprise de 12 semaines prévu en fin de 1re année ESME ?",
+                "Quelles sont les perspectives d'embauche en CDI à l'issue des 3 ans d'apprentissage chez " + application.company + " ?",
             ],
         }

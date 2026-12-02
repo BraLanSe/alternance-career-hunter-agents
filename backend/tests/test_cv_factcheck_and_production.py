@@ -474,25 +474,122 @@ def test_generated_pdf_contains_zero_internal_ats_metadata(tmp_path) -> None:
         assert app_row.ats_match_score == result["ats_score"]
         assert app_row.fact_check_passed is True
 
-        # Generated PDF text MUST contain ZERO internal ATS/debug strings
+        # Generated PDF MUST be 1 clean A4 page with ZERO GitHub links, ZERO internal ATS markers, and ZERO broken bullets
         reader = PdfReader(result["cv_pdf_path"])
+        assert len(reader.pages) == 1, f"Expected 1-page A4 CV, got {len(reader.pages)} pages"
         full_pdf_text = "\n".join((page.extract_text() or "") for page in reader.pages)
         forbidden_markers = [
+            "github.com",
             "Score ATS",
             "Mots-clés ATS",
             "Cible :",
             "Candidature Spontanée",
             "fact_check",
             "SNCF",
+            "I'ESME",
         ]
         for marker in forbidden_markers:
-            assert marker not in full_pdf_text, (
-                f"Fuite de métadonnée interne '{marker}' détectée dans le PDF généré !"
+            assert marker.lower() not in full_pdf_text.lower(), (
+                f"Fuite interdite '{marker}' détectée dans le PDF généré !"
             )
+        # Ensure no orphan empty bullets
+        for line in full_pdf_text.splitlines():
+            assert line.strip() != "•", "Puce orpheline vide détectée dans le PDF !"
 
-        # Clean human header MUST be present
-        assert "Alternant Ingénieur Cloud & Infrastructure Réseau" in full_pdf_text
+        # Clean 2-column human structure MUST be present
+        assert "PROFIL" in full_pdf_text
+        assert "CONTACT" in full_pdf_text
+        assert "FORMATION" in full_pdf_text
         assert "ESME" in full_pdf_text
+        assert "2027" in full_pdf_text
+    finally:
+        db.close()
+
+
+def test_esme_school_info_loaded_and_used_by_coach_and_human_spontaneous_messages(tmp_path) -> None:
+    """
+    Verify:
+      1. `data/esme_school_info.json` loads official CTI/OPCO/3-year A1-A2-A3 rhythm cleanly.
+      2. `Agent_Coach` integrates ESME's 3-year progressive rhythm in its interview prep brief.
+      3. `Agent_Spontaneous` generates varied, <200-word human messages with ZERO banned AI clichés and ZERO github.com.
+    """
+    from app.agents.coach import AgentCoach
+    from app.agents.tailor import BANNED_AI_CLICHES, compose_human_application_message
+    from app.config import load_esme_school_info
+
+    esme = load_esme_school_info()
+    assert esme["short_name"] == "ESME"
+    assert "CTI" in esme["accreditation"]
+    assert "OPCO" in esme["funding"]
+    assert esme["calendar_3_years"]["A1"]["semester_1"]["company_weeks"] == 11
+    assert esme["calendar_3_years"]["A1"]["semester_2"]["international_company_weeks"] == 12
+    assert esme["calendar_3_years"]["A2"]["semester_3"]["company_weeks"] == 17
+    assert esme["calendar_3_years"]["A3"]["semester_6"]["company_weeks"] == 22
+
+    src = parse_cv_text(SAMPLE_ANONYMIZED_CV_TEXT, source_path="data/my_cv.pdf")
+
+    # Verify varied human messages across 4 distinct companies
+    bodies: list[str] = []
+    for comp, sector, dom, city in [
+        ("EDF", "Énergie / Smart Grids", "Cloud & Infrastructure Réseau", "Paris"),
+        ("Thales", "Défense & Aéronautique", "Cybersécurité", "Élancourt"),
+        ("BNP Paribas", "Banque & Finance", "Data Engineering", "Montreuil"),
+        ("Capgemini", "ESN / Services Numériques", "Cloud & Infrastructure Réseau", "Issy-les-Moulineaux"),
+    ]:
+        subj, body = compose_human_application_message(
+            source_cv=src,
+            company=comp,
+            sector=sector,
+            domain=dom,
+            city=city,
+            esme_info=esme,
+            is_spontaneous=True,
+        )
+        words = body.split()
+        assert 80 <= len(words) < 200, f"Message trop long/court ({len(words)} mots) pour {comp}"
+        assert "github.com" not in body.lower()
+        assert "github.com" not in subj.lower()
+        assert "—" not in body, "Tiret cadratin excessif trouvé dans l'email"
+        assert "ESME" in body
+        for cliche in BANNED_AI_CLICHES:
+            assert cliche not in body.lower(), f"Cliché IA interdit '{cliche}' détecté pour {comp}"
+        bodies.append(body)
+
+    assert len(set(bodies)) == 4, "Les messages doivent varier d'une entreprise à l'autre"
+
+    # Verify Agent_Coach injects ESME 3-year rhythm summary
+    db_path = tmp_path / "coach_esme_test.db"
+    cfg = Settings(
+        app_mode="live",
+        database_path=str(db_path),
+        ollama_base_url="http://127.0.0.1:19999",
+        enable_scheduler=False,
+    )
+    factory = init_db(db_path)
+    db = factory()
+    try:
+        app_row = Application(
+            external_id="coach-esme-1",
+            company="RTE",
+            company_badge="Client Final / Grand Groupe",
+            sector="Énergie / Smart Grids",
+            title="Alternant Ingénieur Cybersécurité",
+            domain="Cybersécurité",
+            city="La Défense",
+            department_code="92",
+            department_name="Hauts-de-Seine",
+            offer_url="https://rte-france.com",
+        )
+        db.add(app_row)
+        db.commit()
+        db.refresh(app_row)
+
+        coach = AgentCoach(settings=cfg)
+        prep = coach.generate_prep(db, app_row)
+        assert "esme_rhythm_summary" in prep
+        assert "CTI" in prep["esme_rhythm_summary"]
+        assert "OPCO" in prep["esme_rhythm_summary"]
+        assert "22 sem." in prep["esme_rhythm_summary"]
     finally:
         db.close()
 

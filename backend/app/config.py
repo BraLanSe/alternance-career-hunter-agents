@@ -55,6 +55,7 @@ class Settings(BaseSettings):
 
     esn_blacklist_path: str = str(PROJECT_ROOT / "data" / "esn_blacklist.json")
     target_companies_idf_path: str = str(PROJECT_ROOT / "data" / "target_companies_idf.json")
+    esme_school_info_path: str = str(PROJECT_ROOT / "data" / "esme_school_info.json")
     output_dir: str = str(PROJECT_ROOT / "output")
 
     ollama_base_url: str = "http://localhost:11434"
@@ -134,3 +135,22 @@ def ensure_output_dir(settings: Settings | None = None) -> Path:
     out = cfg.resolve_path(cfg.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+def load_esme_school_info(settings: Settings | None = None) -> dict[str, Any]:
+    """Load official ESME engineering school metadata and 3-year apprenticeship calendar."""
+    cfg = settings or get_settings()
+    path = cfg.resolve_path(cfg.esme_school_info_path)
+    if not path.exists():
+        return {
+            "school_name": "ESME (École Spéciale de Mécanique et d'Électricité)",
+            "short_name": "ESME",
+            "display_name": "ESME – École d'Ingénieurs Généraliste",
+            "campus": "Paris / Ivry-sur-Seine",
+            "target_period": "09/2027 – 06/2030 (Prévu)",
+            "specialization": "Développement des SI, Cloud, Data, Cybersécurité et Réseau",
+            "accreditation": "Diplôme d'Ingénieur (Bac+5, Grade de Master) habilité par la CTI",
+            "funding": "Prise en charge par l'OPCO",
+        }
+    with path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)

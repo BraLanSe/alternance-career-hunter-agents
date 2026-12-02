@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session
 from app.agents.applier import AgentApplier
 from app.agents.mail_tracker import AgentMailTracker
 from app.agents.scout import estimate_alternance_salary
-from app.agents.tailor import AgentTailor
-from app.config import IDF_DEPARTMENTS, Settings, get_settings
+from app.agents.tailor import AgentTailor, compose_human_application_message
+from app.config import IDF_DEPARTMENTS, Settings, get_settings, load_esme_school_info
 from app.database import Application, ApplicationStatus, ApplicationType, log_agent_event
 from app.filters import AntiESNFilter, IDFGeoFilter
 from app.llm import LocalLLMClient
@@ -221,13 +221,23 @@ class AgentSpontaneous:
             db.commit()
             db.refresh(app_row)
 
-            # 1. Generate clean recruiter-ready PDF CV (zero ATS debug text) + personalized ESME pitch
+            # 1. Generate clean 2-column A4 PDF CV + 100% human ESME spontaneous message
+            esme_info = load_esme_school_info(self.settings)
             self.tailor.tailor_application(db, app_row, source_cv=source_cv)
 
-            subject = (
-                f"Candidature spontanée Alternance Ingénieur ESME 3 ans ({best_domain}, Rentrée Sept. 2027) — "
-                f"{source_cv.identity.get('full_name', '')}"
+            subject, human_body = compose_human_application_message(
+                source_cv=source_cv,
+                company=company,
+                sector=sector,
+                domain=best_domain,
+                city=city or IDF_DEPARTMENTS[geo.department_code],
+                esme_info=esme_info,
+                is_spontaneous=True,
             )
+            app_row.cover_letter = human_body
+            db.commit()
+            db.refresh(app_row)
+
             contact_email = (target.get("recruiting_email") or "").strip()
 
             # 2. Send real email via Gmail API if AUTO_SEND_EMAILS=true & recruiting_email set, else draft
@@ -236,7 +246,7 @@ class AgentSpontaneous:
                 application=app_row,
                 to_email=contact_email,
                 subject=subject,
-                body=app_row.cover_letter or "",
+                body=human_body,
                 attachment_path=app_row.cv_pdf_path,
                 service=svc,
             )

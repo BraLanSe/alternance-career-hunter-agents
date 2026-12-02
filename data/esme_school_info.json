@@ -1,0 +1,61 @@
+{
+  "school_name": "ESME (École Spéciale de Mécanique et d'Électricité)",
+  "short_name": "ESME",
+  "display_name": "ESME – École d'Ingénieurs Généraliste",
+  "founded_year": 1905,
+  "accreditation": "Diplôme d'Ingénieur (Bac+5, Grade de Master) habilité par la CTI (Commission des Titres d'Ingénieur)",
+  "membership": "Membre de la Conférence des Grandes Écoles (CGE)",
+  "campus": "Paris / Ivry-sur-Seine",
+  "program": "Cycle Ingénieur par apprentissage (3 ans)",
+  "target_period": "09/2027 – 06/2030 (Prévu)",
+  "start_date": "Septembre 2027",
+  "duration_years": 3,
+  "duration_months": 36,
+  "specialization": "Développement des SI, Cloud, Data, Cybersécurité et Réseau",
+  "core_pillars": [
+    "Systèmes d'information et architecture logicielle",
+    "Cloud, infrastructures et réseaux",
+    "Cybersécurité et sécurisation des systèmes",
+    "Data Engineering et bases de données",
+    "Énergie, transition numérique et gestion de projet"
+  ],
+  "funding": "Formation financée intégralement par l'OPCO de l'entreprise d'accueil (contrat d'apprentissage)",
+  "calendar_3_years": {
+    "A1": {
+      "label": "1re année (A1)",
+      "semester_1": {
+        "company_weeks": 11,
+        "focus": "Découverte de l'entreprise et du métier"
+      },
+      "semester_2": {
+        "company_weeks": 9,
+        "focus": "Bureau d'études",
+        "international_company_weeks": 12,
+        "international_window": "Juin à août (expérience entreprise à l'international)"
+      }
+    },
+    "A2": {
+      "label": "2e année (A2)",
+      "semester_3": {
+        "company_weeks": 17,
+        "focus": "Études et projets"
+      },
+      "semester_4": {
+        "company_weeks": 18,
+        "focus": "Suivi de projet"
+      }
+    },
+    "A3": {
+      "label": "3e année (A3)",
+      "semester_5": {
+        "company_weeks": 16,
+        "focus": "Gestion de projet"
+      },
+      "semester_6": {
+        "company_weeks": 22,
+        "focus": "Gestion d'affaires / Gestion de projet (conduisant au Diplôme d'ingénieur)"
+      }
+    }
+  },
+  "recruiter_value_proposition": "Un contrat d'apprentissage de 3 ans avec une présence en entreprise qui monte en puissance chaque année (20 semaines + 12 semaines à l'international en A1, 35 semaines en A2, 38 semaines en A3), permettant de passer progressivement de l'opérationnel technique à la gestion de projet, avec prise en charge de la formation par l'OPCO."
+}

@@ -2,17 +2,16 @@
 """
 Assistant automatique Gmail OAuth2 (zéro renommage manuel, zéro mot de passe dans le code).
 
-1. Vérifie si `credentials.json` existe déjà à la racine du projet (ou si un fichier
-   `client_secret_*.json` vient d'être téléchargé dans votre dossier Téléchargements).
-2. Sinon, ouvre directement les bonnes pages Google Cloud Console dans votre navigateur
-   normal (Chrome/Edge) et surveille automatiquement votre dossier Téléchargements.
-3. Dès que vous cliquez sur "Télécharger le fichier JSON" dans Google Cloud Console,
-   le script le copie en `credentials.json`, lance l'autorisation OAuth2 officielle et
-   crée `token.json` (strictement ignorés par Git).
+- Ignore les anciens fichiers `client_secret*.json` déjà présents dans Téléchargements
+  (évite l'erreur 401 `deleted_client` d'un vieux projet supprimé).
+- Ouvre Google Cloud Console dans votre navigateur normal et attend le NOUVEAU fichier JSON
+  que vous venez de télécharger.
+- Copie automatiquement le nouveau fichier vers `credentials.json` et génère `token.json`.
 """
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import sys
 import time
@@ -30,39 +29,41 @@ GMAIL_SCOPES = [
 ]
 
 
-def find_latest_client_secret() -> Path | None:
+def _snapshot_downloads() -> dict[Path, float]:
     if not DOWNLOADS_DIR.exists():
-        return None
-    matches = sorted(
-        DOWNLOADS_DIR.glob("client_secret*.json"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    return matches[0] if matches else None
+        return {}
+    return {p: p.stat().st_mtime for p in DOWNLOADS_DIR.glob("client_secret*.json")}
 
 
-def ensure_credentials_json() -> Path:
+def ensure_credentials_json(force_fresh: bool = False) -> Path:
+    if force_fresh:
+        for old in (CREDENTIALS_PATH, TOKEN_PATH):
+            if old.exists():
+                old.unlink()
+                print(f"[NETTOYAGE] Ancien fichier supprimé : {old.name}")
+
     if CREDENTIALS_PATH.exists():
-        print(f"[OK] credentials.json déjà présent : {CREDENTIALS_PATH}")
+        print(f"[OK] credentials.json présent : {CREDENTIALS_PATH}")
         return CREDENTIALS_PATH
 
-    existing_dl = find_latest_client_secret()
-    if existing_dl is not None:
-        shutil.copy2(existing_dl, CREDENTIALS_PATH)
-        print(f"[OK] Fichier détecté dans Téléchargements ({existing_dl.name}) -> copié vers credentials.json !")
-        return CREDENTIALS_PATH
+    before = _snapshot_downloads()
+    if before:
+        print(
+            f"[INFO] {len(before)} ancien(s) fichier(s) client_secret*.json ignoré(s) dans Téléchargements "
+            "(pour éviter l'erreur 401 deleted_client)."
+        )
 
     print("=" * 74)
     print("ASSISTANT GMAIL OAUTH2 — 4 CLICS DANS VOTRE NAVIGATEUR")
     print("=" * 74)
-    print("1. Créez un projet Google Cloud (nom : alternance-career-hunter) puis sélectionnez-le :")
+    print("1. Sélectionnez ou créez un projet Google Cloud :")
     print("   https://console.cloud.google.com/projectcreate")
-    print("2. Activez l'API Gmail (cliquez sur 'ACTIVER' / 'ENABLE') :")
+    print("2. Activez l'API Gmail (bouton ACTIVER / ENABLE) :")
     print("   https://console.cloud.google.com/apis/library/gmail.googleapis.com")
-    print("3. Écran de consentement OAuth -> Externe -> ajoutez votre Gmail en 'Utilisateur test' :")
+    print("3. Écran de consentement OAuth -> Externe -> ajoutez votre Gmail dans 'Utilisateurs test' :")
     print("   https://console.cloud.google.com/apis/credentials/consent")
-    print("4. Créez un ID client OAuth -> Type : 'Application de bureau' (Desktop app)")
-    print("   puis cliquez sur 'TÉLÉCHARGER LE FICHIER JSON' :")
+    print("4. Créez un NOUVEL ID client OAuth -> Type : 'Application de bureau' (Desktop app)")
+    print("   -> Créer -> cliquez sur 'TÉLÉCHARGER LE FICHIER JSON' :")
     print("   https://console.cloud.google.com/apis/credentials/oauthclient")
     print("=" * 74)
 
@@ -70,17 +71,21 @@ def ensure_credentials_json() -> Path:
     time.sleep(1)
     webbrowser.open("https://console.cloud.google.com/apis/credentials/oauthclient")
 
-    print(f"\nEn attente automatique d'un fichier 'client_secret*.json' dans {DOWNLOADS_DIR}...")
-    print("(Appuyez sur Ctrl+C pour annuler)\n")
+    print(f"\nEn attente d'un NOUVEAU fichier 'client_secret*.json' dans {DOWNLOADS_DIR}...")
+    print("(Téléchargez le JSON du NOUVEL ID client OAuth ; Ctrl+C pour annuler)\n")
 
     while True:
-        found = find_latest_client_secret()
-        if found is not None:
+        current = _snapshot_downloads()
+        new_files = [
+            p for p, mtime in current.items() if p not in before or mtime > before[p]
+        ]
+        if new_files:
+            newest = max(new_files, key=lambda p: p.stat().st_mtime)
             time.sleep(0.5)
-            shutil.copy2(found, CREDENTIALS_PATH)
-            print(f"[OK] Détecté automatiquement : {found.name} -> copié vers {CREDENTIALS_PATH}")
+            shutil.copy2(newest, CREDENTIALS_PATH)
+            print(f"[OK] Nouveau JSON détecté : {newest.name} -> copié vers {CREDENTIALS_PATH}")
             return CREDENTIALS_PATH
-        time.sleep(2)
+        time.sleep(1.5)
 
 
 def authorize_gmail() -> None:
@@ -117,7 +122,14 @@ def authorize_gmail() -> None:
 
 
 def main() -> None:
-    ensure_credentials_json()
+    parser = argparse.ArgumentParser(description="Assistant Gmail OAuth2")
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Supprime credentials.json et token.json existants et attend un nouveau JSON.",
+    )
+    args = parser.parse_args()
+    ensure_credentials_json(force_fresh=args.fresh)
     authorize_gmail()
 
 

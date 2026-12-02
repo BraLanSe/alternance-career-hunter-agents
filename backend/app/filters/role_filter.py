@@ -26,6 +26,13 @@ EXCLUDED_ROLE_PATTERNS = [
     r"\bcommunity\s+manager\b",
     r"\bcommercial\b",
     r"\bbusiness\s+developer\b",
+    r"\bcategory\s+(?:specialist|manager)\b",
+    r"\b(?:acheteur|achats|procurement|sourcing)\b",
+    r"\b(?:juriste|avocat|legal|compliance\s+officer)\b",
+    r"\b(?:comptable|comptabilite|audit\s+financier|controleur\s+de\s+gestion|finance\s+analyst)\b",
+    r"\b(?:ressources\s+humaines|charge\s+de\s+recrutement|talent\s+acquisition|hr\s+partner)\b",
+    r"\b(?:marketing|communication|relations\s+publiques|brand\s+manager)\b",
+    r"\b(?:account\s+executive|account\s+manager|sales\s+representative)\b",
 ]
 
 DOMAIN_KEYWORDS: dict[str, list[str]] = {

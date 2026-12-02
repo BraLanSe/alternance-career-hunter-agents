@@ -66,6 +66,7 @@ def test_profile_matcher_scores_strong_idf_final_client_match_above_70(source_cv
         ("Capgemini", "Alternant Ingénieur Cloud (3 ans)", "Issy-les-Moulineaux (92)", "Mission chez nos clients grands comptes.", "ANTI_ESN"),
         ("Airbus", "Alternant Ingénieur Systèmes Embarqués", "Toulouse (31700)", "Contrat d'apprentissage 36 mois.", "GEO_IDF"),
         ("LVMH", "Alternant Développeur Front-End React / Intégrateur Web", "Paris (75008)", "Intégration HTML/CSS.", "ROLE"),
+        ("Air Liquide", "Alternance - Siège Social - Group Category Specialist H/F", "Paris (75007)", "Leader de l'énergie et de l'hydrogène, poste achats/procurement.", "ROLE"),
     ],
 )
 def test_profile_matcher_hard_rejections(

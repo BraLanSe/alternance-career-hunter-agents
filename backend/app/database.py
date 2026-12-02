@@ -94,6 +94,9 @@ class Application(Base):
     last_email_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     gmail_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     sent_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    contact_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    contact_role: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     followup_draft_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     followup_draft_body: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -157,6 +160,9 @@ class Application(Base):
             "last_email_summary": self.last_email_summary,
             "gmail_message_id": self.gmail_message_id,
             "sent_email_at": self.sent_email_at.isoformat() if self.sent_email_at else None,
+            "contact_name": self.contact_name,
+            "contact_role": self.contact_role,
+            "contact_email": self.contact_email,
             "followup_draft_id": self.followup_draft_id,
             "followup_draft_body": self.followup_draft_body,
             "interview_prep": prep_data,
@@ -164,6 +170,45 @@ class Application(Base):
             "priority_alert": self.priority_alert,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class DiscoveredContact(Base):
+    __tablename__ = "discovered_contacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    company_name: Mapped[str] = mapped_column(String(200), index=True)
+    domain: Mapped[str] = mapped_column(String(200), index=True)
+    full_name: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(200), default="")
+    department_target: Mapped[str] = mapped_column(String(120), default="RH / Campus")
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    confidence_score: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    verification_status: Mapped[str] = mapped_column(String(40), default="UNVERIFIED", index=True)
+    priority_rank: Mapped[int] = mapped_column(Integer, default=3, index=True)
+    used_for_application: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "company_name": self.company_name,
+            "domain": self.domain,
+            "full_name": self.full_name,
+            "role": self.role,
+            "department_target": self.department_target,
+            "email": self.email,
+            "linkedin_url": self.linkedin_url,
+            "source_url": self.source_url,
+            "confidence_score": self.confidence_score,
+            "verification_status": self.verification_status,
+            "priority_rank": self.priority_rank,
+            "used_for_application": self.used_for_application,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
 
@@ -217,6 +262,9 @@ def _ensure_schema_columns(engine: Any) -> None:
         ("contract_duration", "VARCHAR(80)"),
         ("start_date_detected", "VARCHAR(80)"),
         ("confirmation_screenshot_path", "VARCHAR(500)"),
+        ("contact_name", "VARCHAR(200)"),
+        ("contact_role", "VARCHAR(200)"),
+        ("contact_email", "VARCHAR(255)"),
     ]
     with engine.begin() as conn:
         for col_name, col_def in migrations:

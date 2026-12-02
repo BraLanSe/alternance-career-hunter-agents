@@ -23,6 +23,7 @@ from app.database import (
     Application,
     ApplicationStatus,
     ApplicationType,
+    DiscoveredContact,
     get_db,
     get_recent_logs,
     init_db,
@@ -41,8 +42,15 @@ class RunHuntRequest(BaseModel):
 class RunSpontaneousRequest(BaseModel):
     max_companies: int = 5
     company_names: list[str] | None = None
+    discover_contacts: bool = False
     submit_via_playwright: bool = False
     create_gmail_drafts: bool = True
+
+
+class FindContactsRequest(BaseModel):
+    company_name: str | None = None
+    explicit_domain: str = ""
+    max_companies: int = 5
 
 
 class BlacklistUpdateRequest(BaseModel):
@@ -107,6 +115,7 @@ def health_check() -> dict[str, Any]:
         "cv_loaded": source_cv is not None,
         "cv_source_file": Path(source_cv.source_path).name if source_cv else None,
         "min_match_score": cfg.min_match_score,
+        "min_email_confidence": cfg.min_email_confidence,
         "auto_send_emails": cfg.auto_send_emails,
         "idf_departments": IDF_DEPARTMENTS,
         "target_domains": TARGET_DOMAINS,
@@ -371,10 +380,89 @@ def trigger_spontaneous_outreach(
         db,
         max_companies=req.max_companies,
         company_names=req.company_names,
+        discover_contacts=req.discover_contacts,
         submit_via_playwright=req.submit_via_playwright,
         create_gmail_drafts=req.create_gmail_drafts,
     )
-    return {"ok": True, "pipeline": "Agent_Spontaneous -> ATS Tailor", "result": result}
+    return {
+        "ok": True,
+        "pipeline": "Agent_ContactFinder -> Agent_Spontaneous -> ATS Tailor",
+        "result": result,
+    }
+
+
+@app.post("/api/agents/find-contacts")
+def trigger_find_contacts(
+    payload: FindContactsRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Launch Agent_ContactFinder OSINT discovery for a specific IDF company or batch."""
+    orchestrator = CareerHunterOrchestrator()
+    req = payload or FindContactsRequest()
+    result = orchestrator.run_contact_discovery(
+        db,
+        company_name=req.company_name,
+        explicit_domain=req.explicit_domain,
+        max_companies=max(1, min(req.max_companies, 25)),
+    )
+    return {
+        "ok": True,
+        "pipeline": "Agent_ContactFinder (OSINT -> Pattern -> DNS/MX)",
+        "result": result,
+    }
+
+
+@app.get("/api/contacts")
+def list_contacts(
+    company: str | None = Query(default=None),
+    verification_status: str | None = Query(default=None),
+    min_confidence: int | None = Query(default=None, ge=0, le=100),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List verified & discovered corporate HR / IT Manager contacts sorted by priority and confidence."""
+    stmt = select(DiscoveredContact)
+    if verification_status and verification_status != "ALL":
+        stmt = stmt.where(DiscoveredContact.verification_status == verification_status)
+    if min_confidence is not None:
+        stmt = stmt.where(DiscoveredContact.confidence_score >= min_confidence)
+    rows = db.execute(
+        stmt.order_by(
+            DiscoveredContact.priority_rank.asc(),
+            DiscoveredContact.confidence_score.desc(),
+            DiscoveredContact.id.desc(),
+        )
+    ).scalars().all()
+    if company and company.strip():
+        q = company.strip().lower()
+        rows = [
+            r
+            for r in rows
+            if q in r.company_name.lower()
+            or q in r.full_name.lower()
+            or q in r.role.lower()
+            or q in r.email.lower()
+        ]
+    return [r.to_dict() for r in rows]
+
+
+@app.post("/api/contacts/{contact_id}/send-spontaneous")
+def send_spontaneous_to_contact(
+    contact_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Send a personalized spontaneous application (CV PDF + custom human email) to a discovered contact."""
+    contact = db.get(DiscoveredContact, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact introuvable.")
+    orchestrator = CareerHunterOrchestrator()
+    res = orchestrator.spontaneous.send_to_discovered_contact(db, contact)
+    return {
+        "ok": True,
+        "sent": bool(res.get("sent")),
+        "reason": res.get("reason"),
+        "contact": contact.to_dict(),
+        "application": res.get("application"),
+    }
 
 
 @app.post("/api/agents/mail-sync")

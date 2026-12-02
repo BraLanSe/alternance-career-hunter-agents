@@ -410,16 +410,33 @@ def compose_human_application_message(
     esme_info: dict[str, Any],
     is_spontaneous: bool = True,
     offer_title: str = "",
+    contact_name: str = "",
+    contact_role: str = "",
 ) -> tuple[str, str]:
     """
     Generate a concise (120–170 words), natural, varied human email/message grounded in
     `data/esme_school_info.json` and `source_cv`, with zero AI clichés and zero GitHub links.
+    Personalizes greeting & technical angle when a real HR/Campus Manager or IT Manager contact is known.
     Returns (subject, body).
     """
     ident = source_cv.identity
     full_name = clean_typography(ident.get("full_name", "")) or "Candidat"
     phone = clean_typography(ident.get("phone", ""))
     _, linkedin_disp = _clean_linkedin_display(ident.get("linkedin", ""))
+
+    # Personalize greeting with contact first name when nominative
+    clean_contact = clean_typography(contact_name)
+    first_contact_token = clean_contact.split()[0] if clean_contact else ""
+    is_generic_label = normalize_text(clean_contact).startswith(("equipe", "contact", "recrutement", "boite"))
+    greeting = (
+        f"Bonjour {first_contact_token},"
+        if first_contact_token and not is_generic_label and len(first_contact_token) >= 2
+        else "Bonjour,"
+    )
+    is_it_manager = any(
+        k in normalize_text(contact_role)
+        for k in ("rssi", "dsi", "cloud", "engineering", "infra", "data", "cto", "cyber", "technique", "lead")
+    )
 
     short_domain = {
         "Cloud & Infrastructure Réseau": "Cloud / Infrastructure",
@@ -430,7 +447,12 @@ def compose_human_application_message(
     }.get(domain, domain)
 
     school_short = esme_info.get("short_name", "ESME")
-    hook = _sector_hook(company, sector, short_domain, city)
+    hook = (
+        f"En tant que {clean_typography(contact_role)} chez {company}, vous pilotez des sujets {short_domain} "
+        f"en Île-de-France sur lesquels j'aimerais m'investir concrètement."
+        if is_it_manager and contact_role
+        else _sector_hook(company, sector, short_domain, city)
+    )
     bg = _format_concrete_background(source_cv)
 
     # Deterministic variation across companies so messages don't look copy-pasted
@@ -444,11 +466,11 @@ def compose_human_application_message(
 
     if variant == 0:
         opening = (
-            f"Bonjour,\n\n{hook} "
+            f"{greeting}\n\n{hook} "
             f"J'intègre le cycle ingénieur en apprentissage de l'{school_short} à la rentrée de septembre 2027 "
             f"pour 3 ans et je vous écris pour savoir si vos équipes prévoient d'accueillir un alternant en {short_domain}."
             if is_spontaneous
-            else f"Bonjour,\n\nVotre offre « {clean_typography(offer_title)} » a retenu mon attention. {hook}"
+            else f"{greeting}\n\nVotre offre « {clean_typography(offer_title)} » a retenu mon attention. {hook}"
         )
         rhythm = (
             f"Le cursus de l'{school_short} (diplôme d'ingénieur CTI, financé par l'OPCO) prévoit une présence "
@@ -458,10 +480,10 @@ def compose_human_application_message(
         closing = "Seriez-vous disponible pour un court échange téléphonique ou en visio dans les prochains jours ?"
     elif variant == 1:
         opening = (
-            f"Bonjour,\n\nÀ la rentrée de septembre 2027, je commence mon cycle ingénieur en apprentissage à l'{school_short} "
+            f"{greeting}\n\nÀ la rentrée de septembre 2027, je commence mon cycle ingénieur en apprentissage à l'{school_short} "
             f"(spécialisation SI, Cloud, Data, Cybersécurité et Réseau) sur un contrat de 3 ans. {hook}"
             if is_spontaneous
-            else f"Bonjour,\n\nJe vous écris au sujet du poste « {clean_typography(offer_title)} » chez {company}. {hook}"
+            else f"{greeting}\n\nJe vous écris au sujet du poste « {clean_typography(offer_title)} » chez {company}. {hook}"
         )
         rhythm = (
             f"L'organisation de l'{school_short} sur 36 mois permet de monter en charge progressivement "
@@ -470,10 +492,10 @@ def compose_human_application_message(
         closing = "Je serais ravi d'en discuter brièvement par téléphone ou en visio si un besoin se profile pour 2027."
     elif variant == 2:
         opening = (
-            f"Bonjour,\n\nJe prépare ma rentrée de septembre 2027 en cycle ingénieur à l'{school_short} "
+            f"{greeting}\n\nJe prépare ma rentrée de septembre 2027 en cycle ingénieur à l'{school_short} "
             f"(contrat d'apprentissage de 3 ans) et je recherche une équipe {short_domain} en Île-de-France. {hook}"
             if is_spontaneous
-            else f"Bonjour,\n\nJe vous transmets ma candidature pour le poste « {clean_typography(offer_title)} ». {hook}"
+            else f"{greeting}\n\nJe vous transmets ma candidature pour le poste « {clean_typography(offer_title)} ». {hook}"
         )
         rhythm = (
             f"Ce rythme sur 3 ans à l'{school_short} (formation ingénieur habilitée CTI) est pensé pour accompagner "
@@ -482,11 +504,11 @@ def compose_human_application_message(
         closing = "Si mon parcours correspond à vos futurs besoins, je suis disponible pour un premier échange de 15 minutes."
     else:
         opening = (
-            f"Bonjour,\n\n{hook} "
+            f"{greeting}\n\n{hook} "
             f"Je rejoins l'{school_short} en septembre 2027 pour un cycle ingénieur par apprentissage de 3 ans "
             f"et je vous partage mon CV en vue d'une alternance en {short_domain}."
             if is_spontaneous
-            else f"Bonjour,\n\nJe souhaite candidater à l'offre « {clean_typography(offer_title)} » chez {company}. {hook}"
+            else f"{greeting}\n\nJe souhaite candidater à l'offre « {clean_typography(offer_title)} » chez {company}. {hook}"
         )
         rhythm = (
             f"Le format apprentissage de l'{school_short} (3 ans, pris en charge via l'OPCO) donne le temps de prendre "

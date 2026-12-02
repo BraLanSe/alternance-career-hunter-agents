@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.applier import AgentApplier
 from app.agents.coach import AgentCoach
+from app.agents.contact_finder import AgentContactFinder
 from app.agents.mail_tracker import AgentMailTracker
 from app.agents.scout import AgentScout, RawJobOffer
 from app.agents.spontaneous import AgentSpontaneous
@@ -42,12 +43,14 @@ class CareerHunterOrchestrator:
         self.applier = AgentApplier(settings=self.settings)
         self.mail_tracker = AgentMailTracker(settings=self.settings, llm_client=self.llm)
         self.coach = AgentCoach(settings=self.settings, llm_client=self.llm)
+        self.contact_finder = AgentContactFinder(settings=self.settings)
         self.spontaneous = AgentSpontaneous(
             settings=self.settings,
             llm_client=self.llm,
             tailor=self.tailor,
             applier=self.applier,
             mail_tracker=self.mail_tracker,
+            contact_finder=self.contact_finder,
         )
 
     def run_hunt_pipeline(
@@ -135,18 +138,70 @@ class CareerHunterOrchestrator:
 
         return dict(final_state.get("summary") or {})
 
+    def run_contact_discovery(
+        self,
+        db: Session,
+        company_name: str | None = None,
+        explicit_domain: str = "",
+        max_companies: int = 5,
+    ) -> dict[str, Any]:
+        return self.contact_finder.run_batch(
+            db=db,
+            company_name=company_name,
+            explicit_domain=explicit_domain,
+            max_companies=max_companies,
+        )
+
     def run_spontaneous_pipeline(
         self,
         db: Session,
         max_companies: int = 5,
         company_names: list[str] | None = None,
+        discover_contacts: bool = False,
         submit_via_playwright: bool = False,
         create_gmail_drafts: bool = True,
     ) -> dict[str, Any]:
+        """Run LangGraph ContactFinder (optional) -> Spontaneous pipeline."""
+        if LANGGRAPH_AVAILABLE and discover_contacts:
+            from typing import TypedDict
+
+            class _SpontState(TypedDict, total=False):
+                discovery: dict[str, Any]
+                spontaneous: dict[str, Any]
+
+            def node_discover(state: _SpontState) -> _SpontState:
+                d_res = self.contact_finder.run_batch(
+                    db=db,
+                    company_name=company_names[0] if company_names and len(company_names) == 1 else None,
+                    max_companies=max_companies,
+                )
+                return {**state, "discovery": d_res}
+
+            def node_spontaneous(state: _SpontState) -> _SpontState:
+                s_res = self.spontaneous.run(
+                    db,
+                    max_companies=max_companies,
+                    company_names=company_names,
+                    discover_contacts=False,
+                    submit_via_playwright=submit_via_playwright,
+                    create_gmail_drafts=create_gmail_drafts,
+                )
+                return {**state, "spontaneous": s_res}
+
+            builder = StateGraph(_SpontState)
+            builder.add_node("contact_finder", node_discover)
+            builder.add_node("spontaneous", node_spontaneous)
+            builder.add_edge(START, "contact_finder")
+            builder.add_edge("contact_finder", "spontaneous")
+            builder.add_edge("spontaneous", END)
+            final = builder.compile().invoke({})
+            return dict(final.get("spontaneous") or {})
+
         return self.spontaneous.run(
             db,
             max_companies=max_companies,
             company_names=company_names,
+            discover_contacts=discover_contacts,
             submit_via_playwright=submit_via_playwright,
             create_gmail_drafts=create_gmail_drafts,
         )

@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     min_match_score: int = 70
     confirmations_dir: str = str(PROJECT_ROOT / "output" / "confirmations")
 
+    # Agent_ContactFinder OSINT & anti-bounce verification thresholds
+    min_email_confidence: int = 70
+    hunter_api_key: str = ""
+    apollo_api_key: str = ""
+    snov_api_key: str = ""
+
     scout_interval_minutes: int = 360
     mail_sync_interval_minutes: int = 30
     enable_scheduler: bool = True

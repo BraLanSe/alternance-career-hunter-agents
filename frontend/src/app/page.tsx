@@ -1,18 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BellRing, Bot, ShieldCheck } from "lucide-react";
+import { BellRing, Bot, Briefcase, ShieldCheck, Users } from "lucide-react";
 import {
   api,
   type AgentLogEntry,
   type ApplicationItem,
   type BlacklistConfig,
+  type DiscoveredContact,
   type HealthInfo,
   type KpiSummary,
 } from "@/lib/api";
 import { AgentControlPanel } from "@/components/AgentControlPanel";
 import { ApplicationsTable } from "@/components/ApplicationsTable";
 import { CoachModal } from "@/components/CoachModal";
+import { ContactsPanel } from "@/components/ContactsPanel";
 import { CvPreviewModal } from "@/components/CvPreviewModal";
 import { FilterBar } from "@/components/FilterBar";
 import { KpiBar } from "@/components/KpiBar";
@@ -30,7 +32,9 @@ const EMPTY_KPIS: KpiSummary = {
 };
 
 export default function DashboardPage() {
+  const [activeTab, setActiveTab] = useState<"applications" | "contacts">("applications");
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [contacts, setContacts] = useState<DiscoveredContact[]>([]);
   const [kpis, setKpis] = useState<KpiSummary>(EMPTY_KPIS);
   const [logs, setLogs] = useState<AgentLogEntry[]>([]);
   const [blacklist, setBlacklist] = useState<BlacklistConfig | null>(null);
@@ -50,6 +54,8 @@ export default function DashboardPage() {
   const [busySpontaneous, setBusySpontaneous] = useState(false);
   const [busyMail, setBusyMail] = useState(false);
   const [busyLogin, setBusyLogin] = useState(false);
+  const [busyDiscover, setBusyDiscover] = useState(false);
+  const [busySendContactId, setBusySendContactId] = useState<number | null>(null);
   const [busyPortalId, setBusyPortalId] = useState<number | null>(null);
 
   const [selectedCvApp, setSelectedCvApp] = useState<ApplicationItem | null>(null);
@@ -59,7 +65,7 @@ export default function DashboardPage() {
   const loadAll = useCallback(async () => {
     try {
       setErrorMsg(null);
-      const [appsData, kpiData, logsData, blData, healthData] = await Promise.all([
+      const [appsData, contactsData, kpiData, logsData, blData, healthData] = await Promise.all([
         api.getApplications({
           status: statusFilter,
           department: deptFilter,
@@ -68,12 +74,14 @@ export default function DashboardPage() {
           sort_by: sortBy,
           search: searchFilter,
         }),
+        api.getContacts(),
         api.getKpis(),
         api.getLogs(80),
         api.getBlacklist(),
         api.getHealth(),
       ]);
       setApplications(appsData);
+      setContacts(contactsData);
       setKpis(kpiData);
       setLogs(logsData);
       setBlacklist(blData);
@@ -214,6 +222,54 @@ export default function DashboardPage() {
     setLogs(logsData);
   };
 
+  const handleDiscoverContacts = async (params: {
+    company_name?: string;
+    explicit_domain?: string;
+    max_companies?: number;
+  }) => {
+    setBusyDiscover(true);
+    setErrorMsg(null);
+    setInfoBanner(null);
+    try {
+      const res = await api.findContacts(params);
+      setInfoBanner(
+        `Agent_ContactFinder terminé : ${res.result.total_contacts_found} contact(s) pro découvert(s) sur ${res.result.companies_scanned} entreprise(s), dont ${res.result.total_verified} fiable(s).`
+      );
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Erreur lors de la recherche OSINT de contacts."
+      );
+    } finally {
+      setBusyDiscover(false);
+    }
+  };
+
+  const handleSendSpontaneousToContact = async (contactId: number) => {
+    setBusySendContactId(contactId);
+    setErrorMsg(null);
+    setInfoBanner(null);
+    try {
+      const res = await api.sendSpontaneousToContact(contactId);
+      if (res.sent) {
+        setInfoBanner(
+          `Candidature spontanée ESME envoyée par Gmail à ${res.contact.full_name} (${res.contact.email}).`
+        );
+      } else {
+        setInfoBanner(
+          `Candidature préparée pour ${res.contact.full_name} (${res.contact.email}) sans envoi auto (${res.reason || "anti-rebond / brouillon"}).`
+        );
+      }
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Erreur lors de l'envoi au contact."
+      );
+    } finally {
+      setBusySendContactId(null);
+    }
+  };
+
   const positiveAlerts = applications.filter((a) => a.status === "ENTRETIEN_POSITIF");
   const hasActiveFilters =
     statusFilter !== "ALL" ||
@@ -308,44 +364,91 @@ export default function DashboardPage() {
         onRefreshLogs={loadAll}
       />
 
-      {/* Quick Filters */}
-      <FilterBar
-        status={statusFilter}
-        department={deptFilter}
-        domain={domainFilter}
-        appType={appTypeFilter}
-        sortBy={sortBy}
-        search={searchFilter}
-        onStatusChange={setStatusFilter}
-        onDepartmentChange={setDeptFilter}
-        onDomainChange={setDomainFilter}
-        onAppTypeChange={setAppTypeFilter}
-        onSortByChange={setSortBy}
-        onSearchChange={setSearchFilter}
-        onReset={() => {
-          setStatusFilter("ALL");
-          setDeptFilter("ALL");
-          setDomainFilter("ALL");
-          setAppTypeFilter("ALL");
-          setSortBy("match_score");
-          setSearchFilter("");
-        }}
-      />
+      {/* View Switcher Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("applications")}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            activeTab === "applications"
+              ? "bg-blue-600 text-white shadow"
+              : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+          }`}
+        >
+          <Briefcase className="h-4 w-4" />
+          Suivi des Candidatures
+          <span className="rounded-full bg-slate-950/50 px-2 py-0.5 text-[11px]">
+            {applications.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("contacts")}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            activeTab === "contacts"
+              ? "bg-indigo-600 text-white shadow"
+              : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          Contacts RH &amp; Managers
+          <span className="rounded-full bg-slate-950/50 px-2 py-0.5 text-[11px]">
+            {contacts.length}
+          </span>
+        </button>
+      </div>
 
-      {/* Applications Table */}
-      <ApplicationsTable
-        applications={applications}
-        loading={loading}
-        hasActiveFilters={hasActiveFilters}
-        cvLoaded={Boolean(health?.cv_loaded)}
-        busyPortalId={busyPortalId}
-        onRunHunt={handleRunHunt}
-        onRunSpontaneous={handleRunSpontaneous}
-        onOpenCv={(app) => setSelectedCvApp(app)}
-        onOpenCoach={handleOpenCoach}
-        onApplyPortal={handleApplyPortal}
-        onConfirmManual={handleConfirmManual}
-      />
+      {activeTab === "applications" ? (
+        <>
+          {/* Quick Filters */}
+          <FilterBar
+            status={statusFilter}
+            department={deptFilter}
+            domain={domainFilter}
+            appType={appTypeFilter}
+            sortBy={sortBy}
+            search={searchFilter}
+            onStatusChange={setStatusFilter}
+            onDepartmentChange={setDeptFilter}
+            onDomainChange={setDomainFilter}
+            onAppTypeChange={setAppTypeFilter}
+            onSortByChange={setSortBy}
+            onSearchChange={setSearchFilter}
+            onReset={() => {
+              setStatusFilter("ALL");
+              setDeptFilter("ALL");
+              setDomainFilter("ALL");
+              setAppTypeFilter("ALL");
+              setSortBy("match_score");
+              setSearchFilter("");
+            }}
+          />
+
+          {/* Applications Table */}
+          <ApplicationsTable
+            applications={applications}
+            loading={loading}
+            hasActiveFilters={hasActiveFilters}
+            cvLoaded={Boolean(health?.cv_loaded)}
+            busyPortalId={busyPortalId}
+            onRunHunt={handleRunHunt}
+            onRunSpontaneous={handleRunSpontaneous}
+            onOpenCv={(app) => setSelectedCvApp(app)}
+            onOpenCoach={handleOpenCoach}
+            onApplyPortal={handleApplyPortal}
+            onConfirmManual={handleConfirmManual}
+          />
+        </>
+      ) : (
+        <ContactsPanel
+          contacts={contacts}
+          minEmailConfidence={health?.min_email_confidence ?? 70}
+          busyDiscover={busyDiscover}
+          busySendContactId={busySendContactId}
+          onDiscoverContacts={handleDiscoverContacts}
+          onSendSpontaneous={handleSendSpontaneousToContact}
+        />
+      )}
 
       {/* Modals */}
       <CvPreviewModal

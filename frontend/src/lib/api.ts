@@ -43,6 +43,9 @@ export interface ApplicationItem {
   match_reason: string | null;
   contract_duration: string | null;
   start_date_detected: string | null;
+  contact_name: string | null;
+  contact_role: string | null;
+  contact_email: string | null;
   has_confirmation_screenshot?: boolean;
   applied_at: string | null;
   last_email_at: string | null;
@@ -83,6 +86,23 @@ export interface BlacklistConfig {
   whitelist_final_clients: string[];
 }
 
+export interface DiscoveredContact {
+  id: number;
+  company_name: string;
+  domain: string;
+  full_name: string;
+  role: string;
+  department_target: string;
+  email: string;
+  linkedin_url: string | null;
+  source_url: string | null;
+  confidence_score: number;
+  verification_status: "VERIFIED" | "LIKELY_PATTERN" | "GENERIC_HR" | "UNVERIFIED" | string;
+  priority_rank: number;
+  used_for_application: boolean;
+  created_at: string | null;
+}
+
 export interface HealthInfo {
   status: string;
   mode: string;
@@ -92,6 +112,7 @@ export interface HealthInfo {
   browser_session_ready: boolean;
   cv_loaded: boolean;
   cv_source_file: string | null;
+  min_email_confidence?: number;
 }
 
 export const API_BASE =
@@ -141,14 +162,62 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ run_applier: runApplier }),
     }),
-  runSpontaneous: (maxCompanies = 5) =>
+  runSpontaneous: (maxCompanies = 5, discoverContacts = false) =>
     apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/spontaneous", {
       method: "POST",
       body: JSON.stringify({
         max_companies: maxCompanies,
+        discover_contacts: discoverContacts,
         submit_via_playwright: false,
         create_gmail_drafts: true,
       }),
+    }),
+  getContacts: (params?: {
+    company?: string;
+    verification_status?: string;
+    min_confidence?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.company?.trim()) qs.set("company", params.company.trim());
+    if (params?.verification_status && params.verification_status !== "ALL") {
+      qs.set("verification_status", params.verification_status);
+    }
+    if (typeof params?.min_confidence === "number" && params.min_confidence > 0) {
+      qs.set("min_confidence", String(params.min_confidence));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<DiscoveredContact[]>(`/api/contacts${suffix}`);
+  },
+  findContacts: (payload?: {
+    company_name?: string;
+    explicit_domain?: string;
+    max_companies?: number;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      result: {
+        companies_scanned: number;
+        total_contacts_found: number;
+        total_verified: number;
+        results: unknown[];
+      };
+    }>("/api/agents/find-contacts", {
+      method: "POST",
+      body: JSON.stringify({
+        company_name: payload?.company_name?.trim() || null,
+        explicit_domain: payload?.explicit_domain?.trim() || "",
+        max_companies: payload?.max_companies ?? 5,
+      }),
+    }),
+  sendSpontaneousToContact: (contactId: number) =>
+    apiFetch<{
+      ok: boolean;
+      sent: boolean;
+      reason: string | null;
+      contact: DiscoveredContact;
+      application: ApplicationItem;
+    }>(`/api/contacts/${contactId}/send-spontaneous`, {
+      method: "POST",
     }),
   syncMail: () =>
     apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/mail-sync", {
@@ -249,5 +318,27 @@ export const STATUS_META: Record<
   DISCOVERED: {
     label: "Détectée",
     badgeClass: "bg-slate-800 text-slate-400 border border-slate-700",
+  },
+};
+
+export const VERIFICATION_META: Record<
+  string,
+  { label: string; badgeClass: string }
+> = {
+  VERIFIED: {
+    label: "Vérifié (MX)",
+    badgeClass: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40",
+  },
+  LIKELY_PATTERN: {
+    label: "Pattern probable",
+    badgeClass: "bg-blue-500/15 text-blue-300 border border-blue-500/40",
+  },
+  GENERIC_HR: {
+    label: "Boîte RH vérifiée",
+    badgeClass: "bg-cyan-500/15 text-cyan-300 border border-cyan-500/40",
+  },
+  UNVERIFIED: {
+    label: "Non vérifié",
+    badgeClass: "bg-rose-500/15 text-rose-300 border border-rose-500/40",
   },
 };

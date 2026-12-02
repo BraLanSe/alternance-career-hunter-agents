@@ -223,6 +223,22 @@ export function ApplicationsTable({
                           );
                         })()}
                         <p className="mt-0.5 text-[11px] text-slate-500">{app.sector}</p>
+                        {(app.contact_name || app.contact_email) && (
+                          <p
+                            className="mt-1 text-[11px] text-cyan-300/90 leading-snug"
+                            title={app.contact_role || undefined}
+                          >
+                            À :{" "}
+                            <span className="font-medium">
+                              {app.contact_name || "Recrutement"}
+                            </span>
+                            {app.contact_email && (
+                              <span className="block font-mono text-[10px] text-slate-400">
+                                {app.contact_email}
+                              </span>
+                            )}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </td>

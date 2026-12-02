@@ -123,7 +123,7 @@ export function AgentControlPanel({
               <KeyRound className="h-3.5 w-3.5" />
               {busyLogin
                 ? "Ouverture de Chromium..."
-                : "Connecter mes comptes (Google / LinkedIn / WTTJ)"}
+                : "Connecter mes comptes (WTTJ / HelloWork / Indeed / LinkedIn)"}
             </button>
           </div>
         </div>

@@ -17,7 +17,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROFILE_DIR = Path(os.environ.get("BROWSER_PROFILE_DIR", PROJECT_ROOT / "browser_profile")).resolve()
 
 LOGIN_URLS = [
-    "https://accounts.google.com/",
     "https://www.welcometothejungle.com/fr/signin",
     "https://www.hellowork.com/fr-fr/candidat/connexion-inscription.html",
     "https://secure.indeed.com/auth",
@@ -39,7 +38,9 @@ def main() -> None:
     print("=" * 72)
     print("Alternance Career Hunter — Connexion sécurisée par cookies locaux")
     print(f"Profil persistant local (gitignored) : {PROFILE_DIR}")
-    print("1. Connectez-vous manuellement à Google, LinkedIn, WTTJ et APEC.")
+    print("1. Connectez-vous sur WTTJ, HelloWork, Indeed, LinkedIn et APEC via email/mot de passe")
+    print("   ou lien magique (Google bloque volontairement 'Connexion avec Google' dans Chromium automatisé).")
+    print("   Pour Gmail, utilisez l'API officielle Gmail OAuth2 (credentials.json — voir README.md).")
     print("2. Fermez la fenêtre Chromium lorsque vous avez terminé.")
     print("   Aucun mot de passe n'est enregistré dans le code ni dans .env.")
     print("=" * 72)

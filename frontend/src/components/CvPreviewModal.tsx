@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileText, Mail, X } from "lucide-react";
+import { Download, FileText, Mail, ShieldCheck, X } from "lucide-react";
 import { api, type ApplicationItem } from "@/lib/api";
 
 interface CvPreviewModalProps {
@@ -18,7 +18,7 @@ export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-400">
               <FileText className="h-4 w-4" />
-              Agent_Tailor — Dossier de Candidature Sur Mesure
+              Agent_Tailor — Dossier ATS Vérifié Sans Hallucination
             </div>
             <h3 className="mt-1 text-lg font-bold text-slate-50">
               {application.company} — {application.title}
@@ -35,12 +35,22 @@ export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
 
         <div className="overflow-y-auto p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/30 bg-blue-950/25 p-4">
-            <div>
-              <p className="text-sm font-semibold text-slate-100">
-                CV PDF Ciblé ({application.domain})
-              </p>
-              <p className="text-xs text-slate-400">
-                Généré depuis master_profile.json avec priorisation des compétences de l&apos;offre.
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-semibold text-slate-100">
+                  CV PDF Optimisé ATS ({application.domain})
+                </p>
+                {application.ats_match_score !== null && (
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                    Score ATS {application.ats_match_score}%
+                  </span>
+                )}
+              </div>
+              <p className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                {application.fact_check_passed
+                  ? "Contrôle fact_check_cv validé : 100 % fidèle à votre CV source (zéro compétence inventée)."
+                  : "Corrigé automatiquement par fact_check_cv pour rester fidèle au CV source."}
               </p>
             </div>
             <a
@@ -56,10 +66,12 @@ export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
 
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-              Message de motivation sur mesure
+              {application.application_type === "SPONTANEE"
+                ? "Message de candidature spontanée personnalisé"
+                : "Message de motivation sur mesure"}
             </h4>
             <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-200">
-              {application.cover_letter || "Lettre non générée."}
+              {application.cover_letter || "Message non généré."}
             </pre>
           </div>
 
@@ -67,7 +79,7 @@ export function CvPreviewModal({ application, onClose }: CvPreviewModalProps) {
             <div className="rounded-xl border border-violet-500/30 bg-violet-950/20 p-4">
               <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-violet-300 mb-2">
                 <Mail className="h-3.5 w-3.5" />
-                Brouillon de relance Gmail (J+14)
+                Brouillon Gmail OAuth2 ({application.followup_draft_id ? "créé dans Gmail" : "prêt à copier"})
               </h4>
               <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-violet-100">
                 {application.followup_draft_body}

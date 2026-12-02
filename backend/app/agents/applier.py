@@ -1,11 +1,13 @@
 """
-Agent_Applier: Playwright ATS form filler with strict Security & Compliance handoff.
+Agent_Applier: Live Playwright ATS form filler using a local persistent Chromium context
+(`user_data_dir="./browser_profile"`, gitignored) with strict Security & Compliance handoff.
 
-COMPLIANCE GUARANTEE:
+SECURITY & COMPLIANCE GUARANTEES:
+- ZERO plaintext passwords in code or .env: reuses cookies from the user's manual one-time login
+  in `./browser_profile/` (via `scripts/login_session.py` or dashboard login button).
 - Never solves, bypasses, or automates CAPTCHAs, 2FA/OTP challenges, or password-protected account creation.
-- Whenever a portal requires account creation, 2FA, or presents a CAPTCHA, the agent immediately sets
-  status = ACTION_REQUIRED, logs the exact reason, and (in live mode) opens a visible browser window
-  (headless=False) pre-filled so the candidate can review and complete the final step manually.
+- Whenever a portal requires login/account creation, 2FA, or presents a CAPTCHA, immediately pauses
+  in `ACTION_REQUIRED` so the user can complete the final step manually.
 """
 
 from __future__ import annotations
@@ -19,7 +21,6 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings, load_master_profile
 from app.database import Application, ApplicationStatus, log_agent_event
 
-# Standard CSS selectors per supported ATS for pre-filling candidate information
 ATS_SELECTORS: dict[str, dict[str, str]] = {
     "greenhouse": {
         "first_name": "#first_name, input[name='job_application[first_name]']",
@@ -67,9 +68,25 @@ ATS_SELECTORS: dict[str, dict[str, str]] = {
 }
 
 COMPLIANCE_GUARD_MARKERS = [
-    ("CAPTCHA détecté", ["recaptcha", "hcaptcha", "turnstile", "g-recaptcha", "captcha", "verify you are human"]),
-    ("Validation 2FA / OTP requise", ["two-factor", "2fa", "verification code", "code de vérification", "authenticator"]),
-    ("Création de compte / mot de passe requis", ["create account", "créer un compte", "create a password", "mot de passe", "sign in to apply", "se connecter pour postuler"]),
+    (
+        "CAPTCHA détecté",
+        ["recaptcha", "hcaptcha", "turnstile", "g-recaptcha", "captcha", "verify you are human"],
+    ),
+    (
+        "Validation 2FA / OTP requise",
+        ["two-factor", "2fa", "verification code", "code de vérification", "authenticator"],
+    ),
+    (
+        "Création de compte / connexion requise",
+        [
+            "create account",
+            "créer un compte",
+            "create a password",
+            "mot de passe",
+            "sign in to apply",
+            "se connecter pour postuler",
+        ],
+    ),
 ]
 
 
@@ -83,82 +100,35 @@ def detect_compliance_gate(page_html: str) -> str | None:
 
 
 class AgentApplier:
-    """Automates ATS applications with Playwright while enforcing human-in-the-loop compliance."""
+    """Automates ATS applications with Playwright persistent local profile and strict compliance stops."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
+
+    @property
+    def browser_profile_path(self) -> Path:
+        path = self.settings.resolve_path(self.settings.browser_profile_dir)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def has_persistent_session(self) -> bool:
+        path = self.settings.resolve_path(self.settings.browser_profile_dir)
+        return path.exists() and any(path.iterdir())
 
     def apply(
         self,
         db: Session,
         application: Application,
-        mode: str | None = None,
         force_visible_browser: bool = False,
     ) -> dict[str, Any]:
-        effective_mode = (mode or self.settings.app_mode).lower()
+        """Run live Playwright form pre-fill using persistent `./browser_profile` cookies."""
         profile = load_master_profile(self.settings)
-
-        if effective_mode == "live":
-            return self._apply_with_playwright(
-                db=db,
-                application=application,
-                profile=profile,
-                force_visible_browser=force_visible_browser,
-            )
-
-        return self._apply_demo_simulation(db=db, application=application)
-
-    def _apply_demo_simulation(self, db: Session, application: Application) -> dict[str, Any]:
-        """
-        Safe local simulation reflecting real-world ATS compliance behavior:
-        - Direct ATS (Greenhouse, Lever, SmartRecruiters) -> POSTULE_AUTO
-        - Account-gated / CAPTCHA-protected portals (Workday, WTTJ) -> ACTION_REQUIRED
-        """
-        ats = (application.ats_type or "workday").lower()
-        now = datetime.now(timezone.utc)
-
-        if ats in ("workday", "wttj"):
-            reason = (
-                "Portail Workday : création de compte avec mot de passe / validation manuelle requise "
-                "(navigateur visible prêt en 1 clic)."
-                if ats == "workday"
-                else "Portail Welcome to the Jungle : connexion compte / CAPTCHA potentiel détecté — validation humaine requise."
-            )
-            application.status = ApplicationStatus.ACTION_REQUIRED.value
-            application.action_required_reason = reason
-            application.applied_at = now
-            db.commit()
-            db.refresh(application)
-
-            log_agent_event(
-                db,
-                "Agent_Applier",
-                f"[ACTION_REQUIRED] {application.company} ({application.source_portal}) — {reason}",
-                level="WARN",
-            )
-            return {
-                "application_id": application.id,
-                "status": application.status,
-                "reason": reason,
-            }
-
-        application.status = ApplicationStatus.POSTULE_AUTO.value
-        application.action_required_reason = None
-        application.applied_at = now
-        db.commit()
-        db.refresh(application)
-
-        log_agent_event(
-            db,
-            "Agent_Applier",
-            f"[POSTULÉ AUTO] Candidature soumise sur {application.source_portal} pour {application.company} ({application.title}) avec CV PDF & disponibilités Septembre 2027.",
-            level="SUCCESS",
+        return self._apply_with_playwright(
+            db=db,
+            application=application,
+            profile=profile,
+            force_visible_browser=force_visible_browser,
         )
-        return {
-            "application_id": application.id,
-            "status": application.status,
-            "reason": "Candidature automatisée transmise via ATS direct.",
-        }
 
     def _apply_with_playwright(
         self,
@@ -167,32 +137,36 @@ class AgentApplier:
         profile: dict[str, Any],
         force_visible_browser: bool = False,
     ) -> dict[str, Any]:
-        """Live Playwright automation with automatic ACTION_REQUIRED pause on CAPTCHA / 2FA / Login."""
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
             return self._mark_action_required(
                 db,
                 application,
-                "Playwright n'est pas installé localement (`playwright install chromium`).",
+                "Playwright n'est pas installé (`playwright install chromium`).",
             )
 
         ats = (application.ats_type or "greenhouse").lower()
         selectors = ATS_SELECTORS.get(ats, ATS_SELECTORS["greenhouse"])
         identity = profile.get("identity", {})
         headless = False if force_visible_browser else self.settings.playwright_headless
+        user_data_dir = str(self.browser_profile_path)
 
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(headless=headless)
-                context = browser.new_context(locale="fr-FR")
-                page = context.new_page()
+                # Persistent context reuses cookies from local browser_profile/ (no passwords in code!)
+                context = pw.chromium.launch_persistent_context(
+                    user_data_dir=user_data_dir,
+                    headless=headless,
+                    locale="fr-FR",
+                )
+                page = context.pages[0] if context.pages else context.new_page()
                 page.goto(application.offer_url, wait_until="domcontentloaded", timeout=25000)
 
                 html = page.content()
                 gate_reason = detect_compliance_gate(html)
 
-                # Fill standard candidate fields safely (best-effort)
+                # Pre-fill standard candidate identity & documents safely
                 self._safe_fill(page, selectors.get("first_name"), identity.get("first_name", ""))
                 self._safe_fill(page, selectors.get("last_name"), identity.get("last_name", ""))
                 self._safe_fill(page, selectors.get("full_name"), identity.get("full_name", ""))
@@ -210,18 +184,14 @@ class AgentApplier:
                         except Exception:
                             pass
 
-                # Compliance stop: never solve CAPTCHA / 2FA / account creation automatically
+                # Strict compliance gate: never bypass CAPTCHA / 2FA / login wall
                 if gate_reason or not self.settings.playwright_auto_submit:
                     final_reason = (
-                        f"{gate_reason} — Formulaire pré-rempli en mode sécurisé, validation humaine requise."
+                        f"{gate_reason} — Session persistante utilisée, validation humaine requise en 1 clic."
                         if gate_reason
-                        else "Mode confirmation humaine activé (PLAYWRIGHT_AUTO_SUBMIT=false) — prêt pour validation en 1 clic."
+                        else "Mode validation humaine actif (PLAYWRIGHT_AUTO_SUBMIT=false) — formulaire pré-rempli, prêt à confirmer."
                     )
-                    if headless and gate_reason:
-                        # Re-open visible browser pre-filled only when running interactively locally
-                        browser.close()
-                    else:
-                        browser.close()
+                    context.close()
                     return self._mark_action_required(db, application, final_reason)
 
                 submit_sel = selectors.get("submit")
@@ -229,7 +199,7 @@ class AgentApplier:
                     page.locator(submit_sel).first.click()
                     page.wait_for_timeout(2000)
 
-                browser.close()
+                context.close()
                 application.status = ApplicationStatus.POSTULE_AUTO.value
                 application.action_required_reason = None
                 application.applied_at = datetime.now(timezone.utc)
@@ -239,7 +209,7 @@ class AgentApplier:
                 log_agent_event(
                     db,
                     "Agent_Applier",
-                    f"[POSTULÉ AUTO] Formulaire Playwright validé pour {application.company}.",
+                    f"[POSTULÉ AUTO] Candidature soumise via profil persistant Playwright pour {application.company}.",
                     level="SUCCESS",
                 )
                 return {"application_id": application.id, "status": application.status}
@@ -247,7 +217,7 @@ class AgentApplier:
             return self._mark_action_required(
                 db,
                 application,
-                f"Intervention manuelle requise (erreur Playwright : {str(exc)[:140]}).",
+                f"Validation manuelle requise sur le portail ({str(exc)[:130]}).",
             )
 
     def _safe_fill(self, page: Any, selector: str | None, value: str) -> None:

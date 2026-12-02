@@ -16,13 +16,17 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - APP_MODE=${APP_MODE:-demo}
+      - APP_MODE=${APP_MODE:-live}
       - OLLAMA_BASE_URL=http://ollama:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
       - DATABASE_PATH=/workspace/applications.db
+      - MY_CV_PDF_PATH=/workspace/data/my_cv.pdf
+      - MY_CV_DOCX_PATH=/workspace/data/my_cv.docx
       - MASTER_PROFILE_PATH=/workspace/data/master_profile.json
       - MASTER_PROFILE_FALLBACK_PATH=/workspace/data/master_profile.example.json
       - ESN_BLACKLIST_PATH=/workspace/data/esn_blacklist.json
+      - TARGET_COMPANIES_IDF_PATH=/workspace/data/target_companies_idf.json
+      - BROWSER_PROFILE_DIR=/workspace/browser_profile
       - OUTPUT_DIR=/workspace/output
       - GMAIL_CREDENTIALS_PATH=/workspace/credentials.json
       - GMAIL_TOKEN_PATH=/workspace/token.json
@@ -30,6 +34,7 @@ services:
     volumes:
       - ./data:/workspace/data
       - ./output:/workspace/output
+      - ./browser_profile:/workspace/browser_profile
       - ./applications.db:/workspace/applications.db
     depends_on:
       - ollama

@@ -1,20 +1,90 @@
-"""Agent_Scout: Collects engineering apprenticeship offers, estimates salary, and enforces IDF + Zero-ESN + Role filters."""
+"""
+Agent_Scout: 100% live real-time collector for Île-de-France final-client engineering apprenticeships.
+
+ZERO MOCK DATA:
+- Queries real public ATS APIs (Greenhouse, Lever, SmartRecruiters) + Welcome to the Jungle &
+  direct career pages (JSON-LD JobPosting extraction).
+- Enforces the 3 strict Hard Constraints before storing in SQLite:
+  1. Île-de-France ONLY (75, 77, 78, 91, 92, 93, 94, 95)
+  2. ZERO ESN / Clients finaux uniquement
+  3. Target engineering domains (Cybersécurité, Cloud/Infra, Embarqué, Data Engineering, Énergie/Smart Grids)
+     with pure front-end web exclusion.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from bs4 import BeautifulSoup
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import SMIC_MONTHLY_GROSS_EUR, Settings, get_settings
-from app.database import Application, ApplicationStatus, log_agent_event
+from app.database import Application, ApplicationStatus, ApplicationType, log_agent_event
 from app.filters import AntiESNFilter, IDFGeoFilter, RoleFilter
 from app.llm import LocalLLMClient
+
+APPRENTICESHIP_KEYWORDS = (
+    "alternance",
+    "alternant",
+    "apprenti",
+    "apprentissage",
+    "apprenticeship",
+    "apprentice",
+    "contrat d'apprentissage",
+    "contrat de professionnalisation",
+    "work-study",
+)
+
+# Real public Greenhouse boards of product/final-client companies with Paris/IDF engineering offices
+GREENHOUSE_IDF_BOARDS: list[tuple[str, str, str]] = [
+    ("datadog", "Datadog", "Tech Produit / Cloud"),
+    ("ledger", "Ledger", "Cybersécurité & Hardware"),
+    ("qonto", "Qonto", "Banque & FinTech Produit"),
+    ("alan", "Alan", "Assurance Tech Produit"),
+    ("mirakl", "Mirakl", "Tech Produit / Cloud"),
+    ("backmarket", "Back Market", "Tech Produit"),
+    ("contentsquare", "Contentsquare", "Tech Produit / Data"),
+    ("doctolib", "Doctolib", "Santé Tech Produit"),
+    ("shifttechnology", "Shift Technology", "Data & IA Produit"),
+    ("pigment", "Pigment", "Tech Produit / Cloud"),
+]
+
+# Real public Lever boards of Paris/IDF final-client companies
+LEVER_IDF_BOARDS: list[tuple[str, str, str]] = [
+    ("pennylane", "Pennylane", "FinTech Produit"),
+    ("spendesk", "Spendesk", "FinTech Produit"),
+    ("swile", "Swile", "Tech Produit"),
+]
+
+# Real public SmartRecruiters boards of French CAC40 / ETI final clients in IDF
+SMARTRECRUITERS_IDF_BOARDS: list[tuple[str, str, str]] = [
+    ("Safran", "Safran", "Défense & Aéronautique"),
+    ("Valeo", "Valeo", "Industrie & Mobilité"),
+    ("SchneiderElectric", "Schneider Electric", "Énergie / Smart Grids"),
+    ("LOreal", "L'Oréal", "Luxe & Industrie"),
+    ("SaintGobain", "Saint-Gobain", "Industrie"),
+    ("BouyguesTelecom", "Bouygues Telecom", "Télécoms"),
+    ("Airbus", "Airbus", "Défense & Aéronautique"),
+]
+
+# Real WTTJ company slugs for final clients in IDF (parsed via public JSON-LD / HTML)
+WTTJ_IDF_SLUGS: list[tuple[str, str, str]] = [
+    ("rte", "RTE (Réseau de Transport d'Électricité)", "Énergie / Smart Grids"),
+    ("enedis", "Enedis", "Énergie / Smart Grids"),
+    ("edf", "EDF", "Énergie / Smart Grids"),
+    ("thales", "Thales", "Défense & Aéronautique"),
+    ("bnp-paribas", "BNP Paribas", "Banque & Finance"),
+    ("societe-generale", "Société Générale", "Banque & Finance"),
+    ("sncf", "SNCF", "Transport & Infrastructures"),
+    ("ratp", "RATP", "Transport & Infrastructures"),
+    ("ovhcloud", "OVHcloud", "Tech Produit / Cloud"),
+]
 
 
 @dataclass
@@ -31,6 +101,19 @@ class RawJobOffer:
     salary_text: str = ""
 
 
+def _strip_html(raw: str) -> str:
+    if not raw:
+        return ""
+    if "<" in raw and ">" in raw:
+        return BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)
+    return raw.strip()
+
+
+def _is_apprenticeship_offer(title: str, description: str = "") -> bool:
+    haystack = f"{title} {description[:500]}".lower()
+    return any(kw in haystack for kw in APPRENTICESHIP_KEYWORDS)
+
+
 def estimate_alternance_salary(
     salary_text: str,
     sector: str = "",
@@ -40,11 +123,9 @@ def estimate_alternance_salary(
     """
     Parse explicit gross monthly/annual salary from an offer, or estimate it using the
     French statutory apprenticeship grid (age + year) + collective agreement uplift.
-    Returns (monthly_gross, annual_gross, is_estimated, note).
     """
     cleaned = (salary_text or "").replace("\u202f", " ").replace("\u00a0", " ")
 
-    # Try explicit monthly EUR extraction e.g. "1 650 € / mois" or "1550€ - 1750€ brut/mois"
     monthly_matches = re.findall(
         r"(\d[\d\s]{2,4})\s*(?:€|eur)\s*(?:brut\s*)?(?:/|par\s*)?(?:mois|mensuel)",
         cleaned,
@@ -57,7 +138,6 @@ def estimate_alternance_salary(
             monthly = round(sum(vals) / len(vals), 0)
             return monthly, round(monthly * 12, 0), False, "Rémunération précisée dans l'offre"
 
-    # Try explicit annual EUR extraction e.g. "21 000 € / an" or "21k€"
     k_matches = re.findall(r"(\d{2}(?:[.,]\d)?)\s*k\s*€", cleaned, flags=re.IGNORECASE)
     if k_matches:
         vals = [float(m.replace(",", ".")) * 1000 for m in k_matches]
@@ -78,7 +158,6 @@ def estimate_alternance_salary(
             annual = round(sum(vals) / len(vals), 0)
             return round(annual / 12, 0), annual, False, "Rémunération annuelle précisée dans l'offre"
 
-    # Statutory French apprenticeship base rate (21-25 ans: 53% Y1, 61% Y2, 78% Y3; >=26: 100%)
     if age >= 26:
         legal_pct = 1.0
     elif age >= 21:
@@ -86,7 +165,6 @@ def estimate_alternance_salary(
     else:
         legal_pct = {1: 0.43, 2: 0.51}.get(year_in_cycle, 0.67)
 
-    # Large-group collective agreement uplift above statutory minimum for Bac+4/5 engineering tracks
     norm_sector = sector.lower()
     if any(k in norm_sector for k in ("énergie", "energie", "smart", "utilities")):
         convention = "Convention IEG / Énergie (majoration Bac+4/5)"
@@ -109,223 +187,8 @@ def estimate_alternance_salary(
     return monthly, annual, True, f"Estimé — {convention}"
 
 
-# Curated live-like feed containing BOTH real-world IDF final clients AND noisy traps
-# (ESNs, prestation markers, province locations, pure front-end web roles) to verify hard filters in action.
-CURATED_FEED_OFFERS: list[RawJobOffer] = [
-    RawJobOffer(
-        external_id="rte-smartgrid-cyber-92",
-        company="RTE (Réseau de Transport d'Électricité)",
-        sector="Énergie / Smart Grids",
-        title="Alternant Ingénieur Cybersécurité & Réseaux Industriels SCADA (H/F) — Rentrée 2027 (3 ans)",
-        location="La Défense (92400) — Hauts-de-Seine",
-        salary_text="1 720 € brut/mois + intéressement",
-        source_portal="Workday",
-        ats_type="workday",
-        offer_url="https://www.rte-france.com/nous-rejoindre/offres/alternance-cyber-scada-2027",
-        description=(
-            "Rejoignez la Direction Systèmes d'Information et Télécoms de RTE (opérateur du réseau haute tension) "
-            "pour un contrat d'apprentissage de 3 ans dès septembre 2027. Missions : sécurisation des postes "
-            "électriques intelligents (Smart Grids), durcissement Linux/Windows, supervision SIEM, segmentation VLAN, "
-            "scripts Python/PowerShell d'audit et réponse à incidents en environnement critique OIV."
-        ),
-    ),
-    RawJobOffer(
-        external_id="thales-cyber-soc-78",
-        company="Thales",
-        sector="Défense & Aéronautique",
-        title="Apprenti Ingénieur Cybersécurité SOC / Détection & Réponse (H/F) — 24/36 mois",
-        location="Élancourt (78990) — Yvelines",
-        salary_text="1 680 € brut/mois",
-        source_portal="Workday",
-        ats_type="workday",
-        offer_url="https://careers.thalesgroup.com/fr/fr/job/alternance-ingenieur-soc-elancourt-2027",
-        description=(
-            "Intégré au sein des équipes produits cyber de Thales à Élancourt (78), vous participez au maintien "
-            "en condition de sécurité (MCS), à l'écriture de règles de détection SIEM/EDR, à l'automatisation "
-            "SOAR en Python et à l'analyse forensique Linux/Active Directory pour nos systèmes critiques."
-        ),
-    ),
-    RawJobOffer(
-        external_id="datadog-cloud-infra-75",
-        company="Datadog",
-        sector="Tech Produit / Cloud",
-        title="Apprenti Ingénieur Cloud & Infrastructure Kubernetes / SRE (H/F) — Rentrée Sept 2027",
-        location="Paris 9e (75009)",
-        salary_text="22 800 € brut/an",
-        source_portal="Greenhouse",
-        ats_type="greenhouse",
-        offer_url="https://careers.datadoghq.com/detail/alternance-cloud-sre-paris-2027",
-        description=(
-            "Au sein de notre centre R&D produit à Paris (75), vous concevez et exploitez des clusters Linux "
-            "et Kubernetes à très grande échelle. Automatisation Terraform/Ansible, observabilité distribuée, "
-            "développement d'outillage interne en Python/Go et gestion de la fiabilité réseau."
-        ),
-    ),
-    RawJobOffer(
-        external_id="safran-embedded-91",
-        company="Safran Electronics & Defense",
-        sector="Défense & Aéronautique",
-        title="Alternant Ingénieur Systèmes Embarqués Linux & Temps Réel (H/F) — 36 mois",
-        location="Massy (91300) — Essonne",
-        salary_text="",
-        source_portal="SmartRecruiters",
-        ats_type="smartrecruiters",
-        offer_url="https://www.safran-group.com/fr/offres/alternance-systemes-embarques-massy-2027",
-        description=(
-            "Pour notre site R&D de Massy (91), vous contribuez au développement de logiciels embarqués critiques "
-            "(Linux embarqué Yocto, C/C++, bus CAN/Ethernet temps réel, intégration continue Docker/GitLab CI) "
-            "destinés aux calculateurs avioniques et optroniques."
-        ),
-    ),
-    RawJobOffer(
-        external_id="bnp-data-eng-93",
-        company="BNP Paribas",
-        sector="Banque & Finance",
-        title="Apprenti Ingénieur Data Engineering & Plateformes Big Data (H/F) — 2 à 3 ans",
-        location="Montreuil (93100) — Seine-Saint-Denis",
-        salary_text="1 750 € brut/mois",
-        source_portal="Welcome to the Jungle",
-        ats_type="wttj",
-        offer_url="https://www.welcometothejungle.com/fr/companies/bnp-paribas/jobs/alternance-data-engineer-montreuil",
-        description=(
-            "Au sein de la DSI Groupe BNP Paribas (client final bancaire), vous construisez des pipelines ETL/ELT "
-            "robustes en Python, SQL/PostgreSQL, Apache Spark et Airflow conteneurisés sous Docker, avec un fort "
-            "enjeu qualité de données et gouvernance sécurisée."
-        ),
-    ),
-    RawJobOffer(
-        external_id="enedis-smartgrids-92",
-        company="Enedis",
-        sector="Énergie / Smart Grids",
-        title="Alternant Ingénieur Data & Smart Grids — Pilotage Réseau Électrique (H/F)",
-        location="Courbevoie (92400) — Hauts-de-Seine",
-        salary_text="",
-        source_portal="APEC",
-        ats_type="smartrecruiters",
-        offer_url="https://www.enedis.fr/recrutement/alternance-ingenieur-smart-grids-courbevoie-2027",
-        description=(
-            "Rejoignez la Direction Technique d'Enedis pour valoriser les données issues des compteurs "
-            "communicants et postes sources. Modélisation de flux énergétiques, Python, PostgreSQL, Docker, "
-            "supervision SCADA et automatisation des diagnostics terrain."
-        ),
-    ),
-    RawJobOffer(
-        external_id="sncf-reseau-infra-93",
-        company="SNCF Réseau",
-        sector="Transport & Infrastructures",
-        title="Apprenti Ingénieur Infrastructure Réseau & Télécoms Critiques (H/F) — 3 ans",
-        location="Saint-Denis (93200)",
-        salary_text="1 610 € brut/mois",
-        source_portal="HelloWork",
-        ats_type="lever",
-        offer_url="https://www.emploi.sncf.com/offres/alternance-infra-reseau-telecoms-saint-denis",
-        description=(
-            "Intégré à la direction Télécoms de SNCF Réseau, vous participez au déploiement et à la "
-            "sécurisation des réseaux IP/MPLS, VLAN industriels, supervision Prometheus/Grafana et scripts "
-            "d'automatisation Linux/Python pour les infrastructures ferroviaires d'Île-de-France."
-        ),
-    ),
-    RawJobOffer(
-        external_id="schneider-embedded-iot-92",
-        company="Schneider Electric",
-        sector="Énergie / Smart Grids",
-        title="Alternant Ingénieur Systèmes Embarqués & IoT Industriel Smart Grid (H/F)",
-        location="Rueil-Malmaison (92500)",
-        salary_text="1 690 € brut/mois",
-        source_portal="Workday",
-        ats_type="workday",
-        offer_url="https://careers.se.com/jobs/alternance-iot-smartgrid-rueil-2027",
-        description=(
-            "Au siège mondial de Schneider Electric à Rueil-Malmaison, développez des passerelles IoT "
-            "énergétiques (Linux embarqué, MQTT, Modbus TCP, Python/Java, cybersécurité embarquée IEC 62443) "
-            "pour le pilotage intelligent des bâtiments et microgrids."
-        ),
-    ),
-    RawJobOffer(
-        external_id="ovhcloud-sre-75",
-        company="OVHcloud",
-        sector="Tech Produit / Cloud",
-        title="Apprenti Ingénieur Systèmes Linux, Cloud & Automatisation (H/F) — 24/36 mois",
-        location="Paris 13e (75013)",
-        salary_text="1 700 € brut/mois",
-        source_portal="Greenhouse",
-        ats_type="greenhouse",
-        offer_url="https://careers.ovhcloud.com/jobs/alternance-cloud-linux-paris-2027",
-        description=(
-            "Participez à l'exploitation et à l'automatisation des infrastructures Cloud souverain OVHcloud. "
-            "Stack : Linux Debian/RHEL, Python, Docker, Kubernetes, BGP/TCP-IP, durcissement système et "
-            "gestion d'incidents critiques en environnement haute disponibilité."
-        ),
-    ),
-    # ---- INTENTIONAL FILTER TEST TRAPS (must be automatically rejected by Agent_Scout!) ----
-    RawJobOffer(
-        external_id="trap-capgemini-cyber-92",
-        company="Capgemini",
-        sector="ESN / Conseil",
-        title="Alternant Consultant Cybersécurité SOC (H/F)",
-        location="Issy-les-Moulineaux (92130)",
-        salary_text="1 500 € brut/mois",
-        source_portal="HelloWork",
-        ats_type="smartrecruiters",
-        offer_url="https://example.com/capgemini-cyber",
-        description="Rejoignez notre ESN pour intervenir pour l'un de nos clients grands comptes bancaires.",
-    ),
-    RawJobOffer(
-        external_id="trap-alten-embedded-92",
-        company="Alten",
-        sector="Conseil Ingénierie",
-        title="Alternant Ingénieur Systèmes Embarqués (H/F)",
-        location="Boulogne-Billancourt (92100)",
-        salary_text="1 480 € brut/mois",
-        source_portal="APEC",
-        ats_type="workday",
-        offer_url="https://example.com/alten-embedded",
-        description="Leader du conseil en ingénierie, vous réaliserez une mission chez notre client automobile.",
-    ),
-    RawJobOffer(
-        external_id="trap-stealth-prestation-75",
-        company="NovaTech Partners",
-        sector="Tech",
-        title="Apprenti Ingénieur Cloud DevOps (H/F)",
-        location="Paris (75008)",
-        salary_text="1 550 € brut/mois",
-        source_portal="Welcome to the Jungle",
-        ats_type="wttj",
-        offer_url="https://example.com/novatech-prestation",
-        description=(
-            "Cabinet agile en forte croissance, vous interviendrez en régie chez pour l'un de nos clients "
-            "grands comptes du secteur énergie sur AWS et Kubernetes."
-        ),
-    ),
-    RawJobOffer(
-        external_id="trap-airbus-toulouse-31",
-        company="Airbus",
-        sector="Défense & Aéronautique",
-        title="Alternant Ingénieur Systèmes Embarqués Avionique (H/F)",
-        location="Toulouse (31700)",
-        salary_text="1 650 € brut/mois",
-        source_portal="Workday",
-        ats_type="workday",
-        offer_url="https://example.com/airbus-toulouse",
-        description="Poste d'alternance en systèmes embarqués basé sur le site de Blagnac / Toulouse.",
-    ),
-    RawJobOffer(
-        external_id="trap-lvmh-frontend-75",
-        company="LVMH",
-        sector="Luxe",
-        title="Alternant Développeur Front-End React / Intégrateur Web (H/F)",
-        location="Paris (75008)",
-        salary_text="1 600 € brut/mois",
-        source_portal="Welcome to the Jungle",
-        ats_type="wttj",
-        offer_url="https://example.com/lvmh-frontend",
-        description="Intégration HTML/CSS, animations UI React/Next.js pour les vitrines e-commerce.",
-    ),
-]
-
-
 class AgentScout:
-    """Discovers engineering apprenticeship offers and enforces all 3 hard constraints before saving."""
+    """Live real-time job collector enforcing IDF + Zero-ESN + Engineering Role constraints (zero mock data)."""
 
     def __init__(
         self,
@@ -340,113 +203,220 @@ class AgentScout:
         self.anti_esn = anti_esn_filter or AntiESNFilter(llm_client=self.llm, settings=self.settings)
         self.geo_filter = geo_filter or IDFGeoFilter()
         self.role_filter = role_filter or RoleFilter()
+        self._headers = {
+            "User-Agent": "AlternanceCareerHunter/2.0 (Personal Engineering Apprenticeship Research; +https://github.com)",
+            "Accept": "application/json, text/html;q=0.9",
+        }
 
-    def fetch_raw_offers(self, mode: str | None = None) -> list[RawJobOffer]:
-        """
-        Fetch candidate offers from public ATS/job board adapters (Greenhouse, SmartRecruiters, WTTJ/APEC)
-        when in live mode, with curated IDF + trap feed fallback in demo mode or when offline.
-        """
-        effective_mode = (mode or self.settings.app_mode).lower()
+    def fetch_live_offers(self, db: Session | None = None) -> list[RawJobOffer]:
+        """Query all live public ATS APIs and job boards. Never injects fake/mock offers."""
         collected: list[RawJobOffer] = []
+        sources_stats: dict[str, int] = {}
 
-        if effective_mode == "live":
-            collected.extend(self._scrape_greenhouse_public_boards())
-            collected.extend(self._scrape_smartrecruiters_public_boards())
+        gh = self._scrape_greenhouse_public_boards()
+        sources_stats["Greenhouse"] = len(gh)
+        collected.extend(gh)
 
-        if not collected:
-            collected.extend(CURATED_FEED_OFFERS)
+        lv = self._scrape_lever_public_boards()
+        sources_stats["Lever"] = len(lv)
+        collected.extend(lv)
+
+        sr = self._scrape_smartrecruiters_public_boards()
+        sources_stats["SmartRecruiters"] = len(sr)
+        collected.extend(sr)
+
+        wttj = self._scrape_wttj_public_pages()
+        sources_stats["WTTJ"] = len(wttj)
+        collected.extend(wttj)
+
+        if db is not None:
+            summary_str = ", ".join(f"{k}: {v}" for k, v in sources_stats.items())
+            log_agent_event(
+                db,
+                "Agent_Scout",
+                f"Collecte en direct terminée ({len(collected)} annonces d'alternance brutes trouvées — {summary_str}).",
+                level="INFO",
+            )
         return collected
 
     def _scrape_greenhouse_public_boards(self) -> list[RawJobOffer]:
-        """Query public Greenhouse JSON job boards for known final-client tech companies in Paris/IDF."""
-        boards = [
-            ("datadog", "Datadog", "Tech Produit / Cloud"),
-            ("ledger", "Ledger", "Cybersécurité & Hardware"),
-            ("qonto", "Qonto", "Banque & FinTech Produit"),
-        ]
         results: list[RawJobOffer] = []
-        for token, company_name, sector in boards:
-            try:
-                resp = httpx.get(
-                    f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true",
-                    timeout=5.0,
-                )
-                if resp.status_code != 200:
-                    continue
-                for job in resp.json().get("jobs", []):
-                    title = job.get("title") or ""
-                    if not any(k in title.lower() for k in ("alternan", "apprenti", "apprentice")):
-                        continue
-                    loc = (job.get("location") or {}).get("name") or ""
-                    results.append(
-                        RawJobOffer(
-                            external_id=f"gh-{token}-{job.get('id')}",
-                            company=company_name,
-                            sector=sector,
-                            title=title,
-                            location=loc,
-                            description=job.get("content") or "",
-                            offer_url=job.get("absolute_url") or f"https://boards.greenhouse.io/{token}",
-                            source_portal="Greenhouse",
-                            ats_type="greenhouse",
-                        )
+        with httpx.Client(headers=self._headers, timeout=8.0, follow_redirects=True) as client:
+            for token, company_name, sector in GREENHOUSE_IDF_BOARDS:
+                try:
+                    resp = client.get(
+                        f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
                     )
-            except Exception:
-                continue
+                    if resp.status_code != 200:
+                        continue
+                    for job in resp.json().get("jobs", []):
+                        title = job.get("title") or ""
+                        desc = _strip_html(job.get("content") or "")
+                        if not _is_apprenticeship_offer(title, desc):
+                            continue
+                        loc = (job.get("location") or {}).get("name") or ""
+                        results.append(
+                            RawJobOffer(
+                                external_id=f"gh-{token}-{job.get('id')}",
+                                company=company_name,
+                                sector=sector,
+                                title=title,
+                                location=loc,
+                                description=desc[:4000],
+                                offer_url=job.get("absolute_url")
+                                or f"https://boards.greenhouse.io/{token}",
+                                source_portal="Greenhouse",
+                                ats_type="greenhouse",
+                                salary_text=desc[:1500],
+                            )
+                        )
+                except Exception:
+                    continue
+        return results
+
+    def _scrape_lever_public_boards(self) -> list[RawJobOffer]:
+        results: list[RawJobOffer] = []
+        with httpx.Client(headers=self._headers, timeout=8.0, follow_redirects=True) as client:
+            for slug, company_name, sector in LEVER_IDF_BOARDS:
+                try:
+                    resp = client.get(f"https://api.lever.co/v0/postings/{slug}?mode=json")
+                    if resp.status_code != 200:
+                        continue
+                    postings = resp.json()
+                    if not isinstance(postings, list):
+                        continue
+                    for post in postings:
+                        title = post.get("text") or ""
+                        desc = _strip_html(post.get("descriptionPlain") or post.get("description") or "")
+                        if not _is_apprenticeship_offer(title, desc):
+                            continue
+                        loc = (post.get("categories") or {}).get("location") or ""
+                        results.append(
+                            RawJobOffer(
+                                external_id=f"lever-{slug}-{post.get('id')}",
+                                company=company_name,
+                                sector=sector,
+                                title=title,
+                                location=loc,
+                                description=desc[:4000],
+                                offer_url=post.get("hostedUrl") or f"https://jobs.lever.co/{slug}",
+                                source_portal="Lever",
+                                ats_type="lever",
+                                salary_text=desc[:1500],
+                            )
+                        )
+                except Exception:
+                    continue
         return results
 
     def _scrape_smartrecruiters_public_boards(self) -> list[RawJobOffer]:
-        """Query public SmartRecruiters postings API for final-client industrial/energy enterprises."""
-        companies = [
-            ("Safran", "Safran", "Défense & Aéronautique"),
-            ("Valeo", "Valeo", "Industrie & Automobile"),
-        ]
         results: list[RawJobOffer] = []
-        for slug, company_name, sector in companies:
-            try:
-                resp = httpx.get(
-                    f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
-                    params={"q": "alternance", "limit": 15},
-                    timeout=5.0,
-                )
-                if resp.status_code != 200:
-                    continue
-                for post in resp.json().get("content", []):
-                    title = post.get("name") or ""
-                    loc_obj = post.get("location") or {}
-                    loc = f"{loc_obj.get('city', '')} {loc_obj.get('postalCode', '')}".strip()
-                    pid = post.get("id") or hashlib.md5(title.encode()).hexdigest()[:10]
-                    results.append(
-                        RawJobOffer(
-                            external_id=f"sr-{slug.lower()}-{pid}",
-                            company=company_name,
-                            sector=sector,
-                            title=title,
-                            location=loc,
-                            description=title,
-                            offer_url=f"https://jobs.smartrecruiters.com/{slug}/{pid}",
-                            source_portal="SmartRecruiters",
-                            ats_type="smartrecruiters",
-                        )
+        with httpx.Client(headers=self._headers, timeout=8.0, follow_redirects=True) as client:
+            for slug, company_name, sector in SMARTRECRUITERS_IDF_BOARDS:
+                try:
+                    resp = client.get(
+                        f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
+                        params={"q": "alternance", "limit": 25},
                     )
-            except Exception:
-                continue
+                    if resp.status_code != 200:
+                        continue
+                    for post in resp.json().get("content", []):
+                        title = post.get("name") or ""
+                        if not _is_apprenticeship_offer(title):
+                            continue
+                        loc_obj = post.get("location") or {}
+                        city = loc_obj.get("city") or ""
+                        postal = loc_obj.get("postalCode") or ""
+                        region = loc_obj.get("region") or ""
+                        loc = " ".join(p for p in (city, postal, region) if p).strip()
+                        pid = post.get("id") or hashlib.md5(title.encode()).hexdigest()[:10]
+                        results.append(
+                            RawJobOffer(
+                                external_id=f"sr-{slug.lower()}-{pid}",
+                                company=company_name,
+                                sector=sector,
+                                title=title,
+                                location=loc,
+                                description=title,
+                                offer_url=f"https://jobs.smartrecruiters.com/{slug}/{pid}",
+                                source_portal="SmartRecruiters",
+                                ats_type="smartrecruiters",
+                            )
+                        )
+                except Exception:
+                    continue
+        return results
+
+    def _scrape_wttj_public_pages(self) -> list[RawJobOffer]:
+        """Parse public Welcome to the Jungle company jobs pages via embedded JSON-LD JobPosting tags."""
+        results: list[RawJobOffer] = []
+        with httpx.Client(headers=self._headers, timeout=7.0, follow_redirects=True) as client:
+            for slug, company_name, sector in WTTJ_IDF_SLUGS:
+                try:
+                    url = f"https://www.welcometothejungle.com/fr/companies/{slug}/jobs"
+                    resp = client.get(url)
+                    if resp.status_code != 200:
+                        continue
+                    soup = BeautifulSoup(resp.text, "html.parser")
+                    for script in soup.find_all("script", type="application/ld+json"):
+                        try:
+                            payload = json.loads(script.string or "")
+                        except Exception:
+                            continue
+                        items = payload if isinstance(payload, list) else [payload]
+                        for item in items:
+                            if not isinstance(item, dict) or item.get("@type") != "JobPosting":
+                                continue
+                            title = item.get("title") or ""
+                            desc = _strip_html(item.get("description") or "")
+                            if not _is_apprenticeship_offer(title, desc):
+                                continue
+                            loc_obj = item.get("jobLocation") or {}
+                            if isinstance(loc_obj, list):
+                                loc_obj = loc_obj[0] if loc_obj else {}
+                            addr = loc_obj.get("address") or {}
+                            loc = " ".join(
+                                p
+                                for p in (
+                                    addr.get("addressLocality", ""),
+                                    addr.get("postalCode", ""),
+                                    addr.get("addressRegion", ""),
+                                )
+                                if p
+                            )
+                            job_url = item.get("url") or url
+                            jid = hashlib.md5(f"{slug}-{title}-{job_url}".encode()).hexdigest()[:12]
+                            results.append(
+                                RawJobOffer(
+                                    external_id=f"wttj-{slug}-{jid}",
+                                    company=company_name,
+                                    sector=sector,
+                                    title=title,
+                                    location=loc,
+                                    description=desc[:4000],
+                                    offer_url=job_url,
+                                    source_portal="Welcome to the Jungle",
+                                    ats_type="wttj",
+                                    salary_text=desc[:1500],
+                                )
+                            )
+                except Exception:
+                    continue
         return results
 
     def run(
         self,
         db: Session,
         raw_offers: list[RawJobOffer] | None = None,
-        mode: str | None = None,
     ) -> dict[str, Any]:
-        """Execute scouting, apply all 3 hard constraints, and store accepted offers in SQLite."""
+        """Execute live scouting, enforce all 3 hard constraints, and store ONLY genuine verified offers."""
         self.anti_esn.reload()
-        offers = raw_offers if raw_offers is not None else self.fetch_raw_offers(mode=mode)
+        offers = raw_offers if raw_offers is not None else self.fetch_live_offers(db=db)
 
         log_agent_event(
             db,
             "Agent_Scout",
-            f"Démarrage de la collecte sur {len(offers)} offres brutes (filtres stricts IDF + Zéro ESN + Rôle).",
+            f"Filtrage strict en cours sur {len(offers)} offre(s) en direct (IDF 75-95 + Zéro ESN + 5 domaines ingénieur).",
         )
 
         discovered_ids: list[int] = []
@@ -496,7 +466,6 @@ class AgentScout:
                 )
                 continue
 
-            # Deduplicate by external_id
             existing = db.execute(
                 select(Application).where(Application.external_id == offer.external_id)
             ).scalar_one_or_none()
@@ -510,6 +479,7 @@ class AgentScout:
 
             app_row = Application(
                 external_id=offer.external_id,
+                application_type=ApplicationType.OFFRE.value,
                 company=offer.company,
                 company_badge=esn.company_badge,
                 sector=offer.sector,
@@ -536,7 +506,7 @@ class AgentScout:
             log_agent_event(
                 db,
                 "Agent_Scout",
-                f"[RETENUE] {offer.company} ({geo.city} {geo.department_code}) — {role.domain} — {int(monthly)} €/mois brut",
+                f"[OFFRE LIVE RETENUE] {offer.company} ({geo.city} {geo.department_code}) — {role.domain} — {int(monthly)} €/mois brut",
                 level="SUCCESS",
             )
 
@@ -551,7 +521,7 @@ class AgentScout:
         log_agent_event(
             db,
             "Agent_Scout",
-            f"Cycle Scout terminé : {len(discovered_ids)} nouvelles offres retenues, {len(rejected)} rejetées (ESN/hors IDF/web pur), {skipped_existing} déjà suivies.",
+            f"Cycle Scout live terminé : {len(discovered_ids)} nouvelle(s) offre(s) retenue(s), {len(rejected)} rejetée(s), {skipped_existing} déjà suivie(s).",
             level="INFO",
         )
         return summary

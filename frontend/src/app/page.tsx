@@ -20,6 +20,7 @@ import { KpiBar } from "@/components/KpiBar";
 const EMPTY_KPIS: KpiSummary = {
   total_applications: 0,
   total_sent: 0,
+  spontaneous_count: 0,
   positive_rate_pct: 0,
   interviews_count: 0,
   action_required_count: 0,
@@ -38,12 +39,16 @@ export default function DashboardPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [domainFilter, setDomainFilter] = useState("ALL");
+  const [appTypeFilter, setAppTypeFilter] = useState("ALL");
   const [searchFilter, setSearchFilter] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [busyHunt, setBusyHunt] = useState(false);
+  const [busySpontaneous, setBusySpontaneous] = useState(false);
   const [busyMail, setBusyMail] = useState(false);
+  const [busyLogin, setBusyLogin] = useState(false);
 
   const [selectedCvApp, setSelectedCvApp] = useState<ApplicationItem | null>(null);
   const [selectedCoachApp, setSelectedCoachApp] = useState<ApplicationItem | null>(null);
@@ -57,6 +62,7 @@ export default function DashboardPage() {
           status: statusFilter,
           department: deptFilter,
           domain: domainFilter,
+          application_type: appTypeFilter,
           search: searchFilter,
         }),
         api.getKpis(),
@@ -78,13 +84,12 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, deptFilter, domainFilter, searchFilter]);
+  }, [statusFilter, deptFilter, domainFilter, appTypeFilter, searchFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  // Periodic background log & KPI refresh
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
@@ -99,25 +104,54 @@ export default function DashboardPage() {
 
   const handleRunHunt = async () => {
     setBusyHunt(true);
+    setInfoBanner(null);
     try {
-      await api.runHunt();
+      await api.runHunt(true);
       await loadAll();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Erreur cycle Hunt");
+      setErrorMsg(err instanceof Error ? err.message : "Erreur cycle Hunt live");
     } finally {
       setBusyHunt(false);
     }
   };
 
+  const handleRunSpontaneous = async () => {
+    setBusySpontaneous(true);
+    setInfoBanner(null);
+    try {
+      await api.runSpontaneous(5);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur candidatures spontanées");
+    } finally {
+      setBusySpontaneous(false);
+    }
+  };
+
   const handleSyncMail = async () => {
     setBusyMail(true);
+    setInfoBanner(null);
     try {
       await api.syncMail();
       await loadAll();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Erreur synchro Gmail");
+      setErrorMsg(err instanceof Error ? err.message : "Erreur synchro Gmail OAuth2");
     } finally {
       setBusyMail(false);
+    }
+  };
+
+  const handleBrowserLogin = async () => {
+    setBusyLogin(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.launchBrowserLogin();
+      setInfoBanner(res.message);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur ouverture Chromium");
+    } finally {
+      setBusyLogin(false);
     }
   };
 
@@ -165,6 +199,12 @@ export default function DashboardPage() {
   };
 
   const positiveAlerts = applications.filter((a) => a.status === "ENTRETIEN_POSITIF");
+  const hasActiveFilters =
+    statusFilter !== "ALL" ||
+    deptFilter !== "ALL" ||
+    domainFilter !== "ALL" ||
+    appTypeFilter !== "ALL" ||
+    searchFilter.trim() !== "";
 
   return (
     <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 space-y-6">
@@ -179,7 +219,7 @@ export default function DashboardPage() {
               Alternance Career Hunter Agents
             </h1>
             <p className="text-xs text-slate-400 sm:text-sm">
-              Alternance Ingénieur 2–3 ans (Rentrée Septembre 2027) · Île-de-France uniquement (75–95)
+              Mode Production Réelle · Alternance Ingénieur 2–3 ans (Sept. 2027) · Île-de-France uniquement
             </p>
           </div>
         </div>
@@ -187,7 +227,7 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Filtre ZÉRO ESN actif
+            ZÉRO ESN · Anti-Hallucination ATS
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300">
             IDF Strict : 75 · 77 · 78 · 91 · 92 · 93 · 94 · 95
@@ -219,6 +259,12 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {infoBanner && (
+        <div className="rounded-xl border border-blue-500/40 bg-blue-950/40 px-4 py-3 text-sm text-blue-200">
+          {infoBanner}
+        </div>
+      )}
+
       {errorMsg && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
           {errorMsg}
@@ -234,9 +280,13 @@ export default function DashboardPage() {
         logs={logs}
         blacklist={blacklist}
         busyHunt={busyHunt}
+        busySpontaneous={busySpontaneous}
         busyMail={busyMail}
+        busyLogin={busyLogin}
         onRunHunt={handleRunHunt}
+        onRunSpontaneous={handleRunSpontaneous}
         onSyncMail={handleSyncMail}
+        onBrowserLogin={handleBrowserLogin}
         onAddEsn={handleAddEsn}
         onRemoveEsn={handleRemoveEsn}
         onRefreshLogs={loadAll}
@@ -247,15 +297,18 @@ export default function DashboardPage() {
         status={statusFilter}
         department={deptFilter}
         domain={domainFilter}
+        appType={appTypeFilter}
         search={searchFilter}
         onStatusChange={setStatusFilter}
         onDepartmentChange={setDeptFilter}
         onDomainChange={setDomainFilter}
+        onAppTypeChange={setAppTypeFilter}
         onSearchChange={setSearchFilter}
         onReset={() => {
           setStatusFilter("ALL");
           setDeptFilter("ALL");
           setDomainFilter("ALL");
+          setAppTypeFilter("ALL");
           setSearchFilter("");
         }}
       />
@@ -264,6 +317,10 @@ export default function DashboardPage() {
       <ApplicationsTable
         applications={applications}
         loading={loading}
+        hasActiveFilters={hasActiveFilters}
+        cvLoaded={Boolean(health?.cv_loaded)}
+        onRunHunt={handleRunHunt}
+        onRunSpontaneous={handleRunSpontaneous}
         onOpenCv={(app) => setSelectedCvApp(app)}
         onOpenCoach={handleOpenCoach}
         onConfirmManual={handleConfirmManual}

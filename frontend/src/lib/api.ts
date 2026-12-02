@@ -15,6 +15,7 @@ export interface InterviewPrep {
 export interface ApplicationItem {
   id: number;
   external_id: string;
+  application_type: "OFFRE" | "SPONTANEE" | string;
   company: string;
   company_badge: string;
   sector: string;
@@ -36,6 +37,8 @@ export interface ApplicationItem {
   cv_pdf_path: string | null;
   has_cv: boolean;
   cover_letter: string | null;
+  ats_match_score: number | null;
+  fact_check_passed: boolean;
   applied_at: string | null;
   last_email_at: string | null;
   last_email_subject: string | null;
@@ -52,6 +55,7 @@ export interface ApplicationItem {
 export interface KpiSummary {
   total_applications: number;
   total_sent: number;
+  spontaneous_count: number;
   positive_rate_pct: number;
   interviews_count: number;
   action_required_count: number;
@@ -80,6 +84,9 @@ export interface HealthInfo {
   ollama_model: string;
   ollama_online: boolean;
   gmail_configured: boolean;
+  browser_session_ready: boolean;
+  cv_loaded: boolean;
+  cv_source_file: string | null;
 }
 
 export const API_BASE =
@@ -108,25 +115,41 @@ export const api = {
     status?: string;
     department?: string;
     domain?: string;
+    application_type?: string;
     search?: string;
   }) => {
     const qs = new URLSearchParams();
     if (params?.status && params.status !== "ALL") qs.set("status", params.status);
     if (params?.department && params.department !== "ALL") qs.set("department", params.department);
     if (params?.domain && params.domain !== "ALL") qs.set("domain", params.domain);
+    if (params?.application_type && params.application_type !== "ALL") {
+      qs.set("application_type", params.application_type);
+    }
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<ApplicationItem[]>(`/api/applications${suffix}`);
   },
-  runHunt: (mode?: string) =>
+  runHunt: (runApplier = true) =>
     apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/hunt", {
       method: "POST",
-      body: JSON.stringify(mode ? { mode } : {}),
+      body: JSON.stringify({ run_applier: runApplier }),
     }),
-  syncMail: (mode?: string) =>
+  runSpontaneous: (maxCompanies = 5) =>
+    apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/spontaneous", {
+      method: "POST",
+      body: JSON.stringify({
+        max_companies: maxCompanies,
+        submit_via_playwright: false,
+        create_gmail_drafts: true,
+      }),
+    }),
+  syncMail: () =>
     apiFetch<{ ok: boolean; result: Record<string, unknown> }>("/api/agents/mail-sync", {
       method: "POST",
-      body: JSON.stringify(mode ? { mode } : {}),
+    }),
+  launchBrowserLogin: () =>
+    apiFetch<{ ok: boolean; message: string }>("/api/auth/browser-login", {
+      method: "POST",
     }),
   generateCoach: (appId: number) =>
     apiFetch<{ ok: boolean; interview_prep: InterviewPrep }>(`/api/agents/coach/${appId}`, {
@@ -200,7 +223,7 @@ export const STATUS_META: Record<
     badgeClass: "bg-rose-500/15 text-rose-300 border border-rose-500/35",
   },
   TAILORED: {
-    label: "CV prêt",
+    label: "CV ATS prêt",
     badgeClass: "bg-slate-700/60 text-slate-300 border border-slate-600",
   },
   DISCOVERED: {

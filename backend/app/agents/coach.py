@@ -285,9 +285,16 @@ class AgentCoach:
             application.domain, DOMAIN_TECHNICAL_QA["Cloud & Infrastructure Réseau"]
         )
         candidate_name = profile.get("identity", {}).get("full_name", "le candidat")
+        verified_summary = (profile.get("summary") or "").strip()
+        verified_techs = profile.get("verified_entities", {}).get("technologies", [])
+        tech_clause = (
+            f" et mes compétences vérifiées ({', '.join(verified_techs[:6])})"
+            if verified_techs
+            else ""
+        )
 
         return {
-            "generated_by": "Agent_Coach (Moteur Expert Métier — Fallback Local)",
+            "generated_by": "Agent_Coach (Moteur Expert Métier — Ancré sur le CV réel)",
             "company_overview": (
                 f"{application.company} est un client final majeur du secteur « {application.sector} », "
                 f"implanté en Île-de-France ({application.city}, {application.department_code} — {application.department_name}). "
@@ -297,16 +304,15 @@ class AgentCoach:
             "role_technical_stakes": [
                 f"Maîtrise opérationnelle des enjeux {application.domain} décrits dans l'offre : {application.title}.",
                 "Fiabilité, sécurité et maintenabilité sur des environnements critiques en production (MCO/MCS).",
-                "Capacité à automatiser (Python, Linux, PowerShell, Docker, CI/CD) pour réduire les tâches répétitives et fiabiliser les opérations.",
+                "Capacité à automatiser et diagnostiquer rigoureusement les incidents sur des systèmes réels.",
                 "Collaboration transversale entre équipes ingénierie, exploitation terrain et sécurité sur un cycle de 24 à 36 mois (rentrée septembre 2027).",
             ],
             "pitch_30s": (
-                f"Bonjour, je suis {candidate_name}, diplômé d'un BUT Informatique (Bac+3) et futur apprenti ingénieur "
-                f"pour la rentrée de septembre 2027 sur un rythme de 2 à 3 ans. Mon expérience de technicien support IT N1 / On-Field "
-                f"sur site critique m'a appris la rigueur opérationnelle, la gestion d'incidents sous SLA et l'administration systèmes/réseaux, "
-                f"tandis que mon stage backend Java/Spring Boot/PostgreSQL/Docker et mes projets Python/Linux/IA m'ont donné une solide "
-                f"culture d'ingénierie. Je souhaite m'investir durablement chez {application.company} en {application.domain}."
-            ),
+                f"Bonjour, je suis {candidate_name}, candidat à une alternance d'ingénieur de 2 à 3 ans "
+                f"(rentrée septembre 2027) chez {application.company} en {application.domain}. "
+                f"{verified_summary} Je souhaite mettre à profit mon parcours terrain{tech_clause} "
+                f"au sein de vos équipes en Île-de-France."
+            ).strip(),
             "technical_questions": domain_qa[:10],
             "recruiter_questions": [
                 f"Quels seront les grands chantiers techniques prioritaires de l'équipe {application.domain} sur la période 2027-2030 ?",

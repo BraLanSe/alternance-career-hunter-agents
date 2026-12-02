@@ -1,4 +1,4 @@
-"""SQLite persistence layer (applications.db) using SQLAlchemy 2.0."""
+"""SQLite persistence layer (applications.db) using SQLAlchemy 2.0 — empty by default."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    inspect,
     select,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -34,6 +36,11 @@ class ApplicationStatus(str, Enum):
     RELANCE_REQUISE = "RELANCE_REQUISE"
 
 
+class ApplicationType(str, Enum):
+    OFFRE = "OFFRE"
+    SPONTANEE = "SPONTANEE"
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -43,6 +50,9 @@ class Application(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     external_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    application_type: Mapped[str] = mapped_column(
+        String(20), default=ApplicationType.OFFRE.value, index=True
+    )
     company: Mapped[str] = mapped_column(String(200), index=True)
     company_badge: Mapped[str] = mapped_column(String(100), default="Client Final / Grand Groupe")
     sector: Mapped[str] = mapped_column(String(120), default="Industrie & Tech")
@@ -58,7 +68,7 @@ class Application(Base):
     salary_is_estimated: Mapped[bool] = mapped_column(Boolean, default=True)
     salary_note: Mapped[str] = mapped_column(String(255), default="")
 
-    source_portal: Mapped[str] = mapped_column(String(80), default="Workday")
+    source_portal: Mapped[str] = mapped_column(String(80), default="Direct")
     ats_type: Mapped[str] = mapped_column(String(60), default="workday")
     offer_url: Mapped[str] = mapped_column(String(1000))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -70,6 +80,8 @@ class Application(Base):
 
     cv_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     cover_letter: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ats_match_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fact_check_passed: Mapped[bool] = mapped_column(Boolean, default=True)
 
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -100,6 +112,7 @@ class Application(Base):
         return {
             "id": self.id,
             "external_id": self.external_id,
+            "application_type": self.application_type or ApplicationType.OFFRE.value,
             "company": self.company,
             "company_badge": self.company_badge,
             "sector": self.sector,
@@ -121,6 +134,8 @@ class Application(Base):
             "cv_pdf_path": self.cv_pdf_path,
             "has_cv": bool(self.cv_pdf_path and Path(self.cv_pdf_path).exists()),
             "cover_letter": self.cover_letter,
+            "ats_match_score": self.ats_match_score,
+            "fact_check_passed": self.fact_check_passed,
             "applied_at": self.applied_at.isoformat() if self.applied_at else None,
             "last_email_at": self.last_email_at.isoformat() if self.last_email_at else None,
             "last_email_subject": self.last_email_subject,
@@ -168,6 +183,23 @@ _engine = None
 _SessionLocal = None
 
 
+def _ensure_schema_columns(engine: Any) -> None:
+    """Safely add newly introduced columns on existing local SQLite databases without losing data."""
+    inspector = inspect(engine)
+    if "applications" not in inspector.get_table_names():
+        return
+    existing_cols = {c["name"] for c in inspector.get_columns("applications")}
+    migrations = [
+        ("application_type", "VARCHAR(20) DEFAULT 'OFFRE'"),
+        ("ats_match_score", "INTEGER"),
+        ("fact_check_passed", "BOOLEAN DEFAULT 1"),
+    ]
+    with engine.begin() as conn:
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE applications ADD COLUMN {col_name} {col_def}"))
+
+
 def init_db(db_path: str | Path | None = None) -> sessionmaker[Session]:
     global _engine, _SessionLocal
     cfg = get_settings()
@@ -176,6 +208,7 @@ def init_db(db_path: str | Path | None = None) -> sessionmaker[Session]:
     url = f"sqlite:///{resolved.as_posix()}"
     _engine = create_engine(url, connect_args={"check_same_thread": False}, future=True)
     Base.metadata.create_all(bind=_engine)
+    _ensure_schema_columns(_engine)
     _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
     return _SessionLocal
 

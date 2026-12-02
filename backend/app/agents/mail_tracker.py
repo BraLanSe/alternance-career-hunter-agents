@@ -1,6 +1,10 @@
 """
 Agent_MailTracker: Secure Gmail API (OAuth2) inbox monitor, response classifier,
 14-day follow-up draft generator, and SQLite status updater.
+
+100% PRODUCTION MODE:
+- Zero fake/demo emails: connects exclusively to Gmail OAuth2 (`credentials.json` + `token.json`).
+- Uses `gmail.readonly` and `gmail.compose` scopes only — never stores plaintext passwords.
 """
 
 from __future__ import annotations
@@ -11,7 +15,6 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -42,13 +45,7 @@ class EmailClassificationResult:
 
 
 class EmailResponseClassifier:
-    """
-    Classifies incoming recruitment emails into:
-    - ENTRETIEN_POSITIF (interview invite, HR/tech call, coding/cyber test, availability request)
-    - REFUS (rejection / not selected)
-    - ACCUSE_RECEPTION (application received confirmation)
-    - AUTRE (unrelated email)
-    """
+    """Classifies incoming recruitment emails into ENTRETIEN_POSITIF, REFUS, ACCUSE_RECEPTION, or AUTRE."""
 
     REFUSAL_PATTERNS = [
         r"ne\s+(?:pas\s+)?donner\s+suite",
@@ -113,7 +110,6 @@ class EmailResponseClassifier:
     ) -> EmailClassificationResult:
         norm = _normalize(f"{subject} {body}")
 
-        # 1. Refusal checked FIRST (rejections often begin with "Merci pour votre candidature...")
         for pattern in self.REFUSAL_PATTERNS:
             if re.search(pattern, norm):
                 return EmailClassificationResult(
@@ -123,7 +119,6 @@ class EmailResponseClassifier:
                     is_priority_alert=False,
                 )
 
-        # 2. Positive interview / assessment / availability request
         for pattern in self.INTERVIEW_PATTERNS:
             if re.search(pattern, norm):
                 return EmailClassificationResult(
@@ -133,7 +128,6 @@ class EmailResponseClassifier:
                     is_priority_alert=True,
                 )
 
-        # 3. Receipt acknowledgement
         for pattern in self.ACK_PATTERNS:
             if re.search(pattern, norm):
                 return EmailClassificationResult(
@@ -143,7 +137,6 @@ class EmailResponseClassifier:
                     is_priority_alert=False,
                 )
 
-        # 4. Optional local Ollama fallback for ambiguous recruitment emails
         if self.use_llm and self.llm is not None and self.llm.is_available():
             ai_res = self._classify_with_ollama(subject, body, sender)
             if ai_res is not None:
@@ -223,7 +216,6 @@ class AgentMailTracker:
         return creds.exists() or token.exists()
 
     def _get_gmail_service(self) -> Any | None:
-        """Build authenticated Gmail API service using local credentials.json / token.json."""
         creds_path = self.settings.resolve_path(self.settings.gmail_credentials_path)
         token_path = self.settings.resolve_path(self.settings.gmail_token_path)
         if not creds_path.exists() and not token_path.exists():
@@ -253,7 +245,6 @@ class AgentMailTracker:
         return build("gmail", "v1", credentials=creds)
 
     def _fetch_gmail_messages(self, service: Any, max_results: int = 35) -> list[dict[str, str]]:
-        """Retrieve recent recruitment-related messages from Gmail inbox."""
         query = (
             "newer_than:30d (candidature OR alternance OR apprentissage OR entretien OR "
             "application OR interview OR recrutement)"
@@ -295,7 +286,8 @@ class AgentMailTracker:
         try:
             msg = EmailMessage()
             msg.set_content(body)
-            msg["To"] = to_email
+            if to_email:
+                msg["To"] = to_email
             msg["Subject"] = subject
             encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
             draft = (
@@ -308,100 +300,34 @@ class AgentMailTracker:
         except Exception:
             return None
 
-    def _generate_demo_emails(self, applications: list[Application]) -> list[dict[str, str]]:
-        """Generate realistic inbox replies matching tracked applications when Gmail OAuth2 is not configured yet."""
-        demo: list[dict[str, str]] = []
-        for app in applications:
-            comp_lower = app.company.lower()
-            if "datadog" in comp_lower and app.status in (
-                ApplicationStatus.POSTULE_AUTO.value,
-                ApplicationStatus.ACCUSE_RECEPTION.value,
-            ):
-                demo.append(
-                    {
-                        "sender": "recruiting@datadoghq.com",
-                        "subject": "Datadog — Invitation à un entretien technique & vos disponibilités (Alternance Cloud SRE 2027)",
-                        "body": (
-                            "Bonjour, votre profil a retenu toute notre attention suite à votre candidature chez Datadog Paris. "
-                            "Nous souhaiterions vous proposer un entretien technique visio (Linux, Kubernetes, Python) avec le Tech Lead. "
-                            "Merci de nous transmettre vos disponibilités pour la semaine prochaine."
-                        ),
-                    }
-                )
-            elif "rte" in comp_lower and app.status in (
-                ApplicationStatus.POSTULE_AUTO.value,
-                ApplicationStatus.ACTION_REQUIRED.value,
-                ApplicationStatus.ACCUSE_RECEPTION.value,
-            ):
-                demo.append(
-                    {
-                        "sender": "recrutement-alternance@rte-france.com",
-                        "subject": "RTE — Convocation entretien RH & technique Cybersécurité SCADA",
-                        "body": (
-                            "Bonjour, nous avons le plaisir de vous inviter à un entretien RH et technique avec le responsable "
-                            "Cybersécurité Réseaux Industriels de RTE à La Défense. Merci de choisir un créneau parmi vos disponibilités."
-                        ),
-                    }
-                )
-            elif "safran" in comp_lower and app.status == ApplicationStatus.POSTULE_AUTO.value:
-                demo.append(
-                    {
-                        "sender": "no-reply@safran-group.com",
-                        "subject": "Safran Electronics & Defense — Accusé de réception de votre candidature",
-                        "body": (
-                            "Bonjour, nous avons bien reçu votre candidature pour le poste Alternant Ingénieur Systèmes Embarqués "
-                            "à Massy (91). Votre dossier sera étudié avec attention par nos équipes recrutement."
-                        ),
-                    }
-                )
-            elif "ovhcloud" in comp_lower and app.status == ApplicationStatus.POSTULE_AUTO.value:
-                demo.append(
-                    {
-                        "sender": "talent@ovhcloud.com",
-                        "subject": "Votre candidature chez OVHcloud — Suite donnée",
-                        "body": (
-                            "Bonjour, merci pour votre candidature au poste d'Apprenti Ingénieur Systèmes Linux & Cloud. "
-                            "Malheureusement, nous sommes au regret de vous informer que nous ne pourrons pas donner suite à votre candidature "
-                            "car le poste a été pourvu en interne."
-                        ),
-                    }
-                )
-            elif "sncf" in comp_lower and app.status == ApplicationStatus.POSTULE_AUTO.value:
-                demo.append(
-                    {
-                        "sender": "recrutement@sncf.fr",
-                        "subject": "SNCF Réseau — Confirmation de candidature enregistrée",
-                        "body": (
-                            "Bonjour, votre candidature a bien été enregistrée pour l'alternance Ingénieur Infrastructure Réseau "
-                            "à Saint-Denis (93). Merci de votre intérêt pour SNCF Réseau."
-                        ),
-                    }
-                )
-        return demo
-
     def sync(
         self,
         db: Session,
         incoming_emails: list[dict[str, str]] | None = None,
-        mode: str | None = None,
     ) -> dict[str, Any]:
-        """Synchronize Gmail replies (or demo emails), classify them, update SQLite, and flag 14-day follow-ups."""
-        effective_mode = (mode or self.settings.app_mode).lower()
+        """Synchronize real Gmail OAuth2 replies (never invents demo emails) and flag 14-day follow-ups."""
         apps = db.execute(select(Application)).scalars().all()
-        service = self._get_gmail_service() if effective_mode == "live" else None
+        service = self._get_gmail_service() if incoming_emails is None else None
 
         if incoming_emails is not None:
             emails = incoming_emails
         elif service is not None:
             emails = self._fetch_gmail_messages(service)
         else:
-            emails = self._generate_demo_emails(apps)
+            emails = []
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                "API Gmail OAuth2 non configurée (credentials.json absent à la racine) — aucun email simulé, vérifiez le guide README.",
+                level="WARN",
+            )
 
-        log_agent_event(
-            db,
-            "Agent_MailTracker",
-            f"Synchronisation Gmail lancée ({'Gmail OAuth2' if service else 'mode démo local'}) — {len(emails)} emails à analyser.",
-        )
+        if emails:
+            log_agent_event(
+                db,
+                "Agent_MailTracker",
+                f"Analyse de {len(emails)} email(s) reçu(s) via Gmail OAuth2.",
+            )
 
         positive_ids: list[int] = []
         refused_ids: list[int] = []
@@ -491,7 +417,7 @@ class AgentMailTracker:
                 log_agent_event(
                     db,
                     "Agent_MailTracker",
-                    f"[RELANCE REQUISE] {app.company} (> {self.settings.gmail_followup_days}j sans réponse) — brouillon de relance créé.",
+                    f"[RELANCE REQUISE] {app.company} (> {self.settings.gmail_followup_days}j sans réponse) — brouillon généré.",
                     level="WARN",
                 )
 
@@ -515,7 +441,6 @@ class AgentMailTracker:
         for app in applications:
             comp = _normalize(app.company)
             primary_token = comp.split("(")[0].strip()
-            # Match full company name or primary brand token (e.g. "rte", "datadog", "safran")
             tokens = [primary_token]
             first_word = primary_token.split()[0] if primary_token else ""
             if len(first_word) >= 3:

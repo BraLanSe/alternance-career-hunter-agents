@@ -10,8 +10,11 @@ token.json
 *client_secret*.json
 !credentials.example.json
 
-# Personal profile & generated candidate resumes
+# Personal profile, real CV, browser session cookies & generated resumes
 data/master_profile.json
+data/my_cv.*
+browser_profile/
+*.session
 output/*.pdf
 output/*.docx
 output/*.html

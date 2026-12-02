@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import {
+  KeyRound,
   Mail,
   Play,
   Plus,
   RefreshCw,
+  SendHorizontal,
   ShieldBan,
   Terminal,
   Trash2,
@@ -17,9 +19,13 @@ interface AgentControlPanelProps {
   logs: AgentLogEntry[];
   blacklist: BlacklistConfig | null;
   busyHunt: boolean;
+  busySpontaneous: boolean;
   busyMail: boolean;
+  busyLogin: boolean;
   onRunHunt: () => void;
+  onRunSpontaneous: () => void;
   onSyncMail: () => void;
+  onBrowserLogin: () => void;
   onAddEsn: (company: string) => Promise<void>;
   onRemoveEsn: (company: string) => Promise<void>;
   onRefreshLogs: () => void;
@@ -37,9 +43,13 @@ export function AgentControlPanel({
   logs,
   blacklist,
   busyHunt,
+  busySpontaneous,
   busyMail,
+  busyLogin,
   onRunHunt,
+  onRunSpontaneous,
   onSyncMail,
+  onBrowserLogin,
   onAddEsn,
   onRemoveEsn,
   onRefreshLogs,
@@ -65,50 +75,78 @@ export function AgentControlPanel({
       <div className="lg:col-span-4 rounded-xl border border-slate-800/90 bg-slate-900/70 p-4 flex flex-col justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-            Panneau de contrôle des Agents
+            Panneau de contrôle — Production Réelle
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Orchestration locale LangGraph + Ollama ({health?.ollama_model || "llama3.2"}) + Playwright.
+            Collecte live IDF (Zéro ESN), CV ATS fidèle (`fact_check_cv`) & sessions locales.
           </p>
 
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-4 space-y-2">
             <button
               type="button"
               disabled={busyHunt}
               onClick={onRunHunt}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-blue-500 disabled:opacity-50 cursor-pointer transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-500 disabled:opacity-50 cursor-pointer transition"
             >
               <Play className={`h-4 w-4 ${busyHunt ? "animate-pulse" : ""}`} />
-              {busyHunt ? "Cycle Scout → Tailor → Applier..." : "Run Scout + Applier"}
+              {busyHunt ? "Collecte live Scout → Tailor → Applier..." : "Run Live Scout + Applier"}
+            </button>
+
+            <button
+              type="button"
+              disabled={busySpontaneous}
+              onClick={onRunSpontaneous}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-500/15 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:opacity-50 cursor-pointer transition"
+            >
+              <SendHorizontal className={`h-4 w-4 ${busySpontaneous ? "animate-pulse" : ""}`} />
+              {busySpontaneous
+                ? "Préparation candidatures spontanées..."
+                : "Candidatures Spontanées IDF (Grands Groupes)"}
             </button>
 
             <button
               type="button"
               disabled={busyMail}
               onClick={onSyncMail}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer transition"
             >
               <Mail className={`h-4 w-4 ${busyMail ? "animate-bounce" : ""}`} />
-              {busyMail ? "Synchronisation Gmail & Coach..." : "Sync Mail Tracker"}
+              {busyMail ? "Synchronisation Gmail OAuth2..." : "Sync Mail Tracker (Gmail)"}
+            </button>
+
+            <button
+              type="button"
+              disabled={busyLogin}
+              onClick={onBrowserLogin}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer transition"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {busyLogin
+                ? "Ouverture de Chromium..."
+                : "Connecter mes comptes (Google / LinkedIn / WTTJ)"}
             </button>
           </div>
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">Mode d&apos;exécution</span>
-            <span className="font-mono font-semibold text-blue-300 uppercase">
-              {health?.mode || "demo"}
+            <span className="text-slate-400">CV Source (Vérité Unique)</span>
+            <span
+              className={`font-semibold ${
+                health?.cv_loaded ? "text-emerald-400" : "text-amber-300"
+              }`}
+            >
+              {health?.cv_loaded ? health.cv_source_file : "Manquant (data/my_cv.pdf)"}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">LLM Local Ollama</span>
+            <span className="text-slate-400">Session Chromium locale</span>
             <span
               className={`font-medium ${
-                health?.ollama_online ? "text-emerald-400" : "text-amber-300"
+                health?.browser_session_ready ? "text-emerald-400" : "text-slate-400"
               }`}
             >
-              {health?.ollama_online ? "En ligne" : "Fallback local actif"}
+              {health?.browser_session_ready ? "Cookies prêts" : "Non connectée"}
             </span>
           </div>
           <div className="flex items-center justify-between">
@@ -118,13 +156,17 @@ export function AgentControlPanel({
                 health?.gmail_configured ? "text-emerald-400" : "text-slate-400"
               }`}
             >
-              {health?.gmail_configured ? "Connecté" : "Démo (voir README)"}
+              {health?.gmail_configured ? "Connecté" : "À configurer (README)"}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">ESN bloquées</span>
-            <span className="font-semibold text-rose-300">
-              {blacklist?.blacklisted_companies.length ?? 0} entreprises
+            <span className="text-slate-400">LLM Local Ollama</span>
+            <span
+              className={`font-medium ${
+                health?.ollama_online ? "text-emerald-400" : "text-amber-300"
+              }`}
+            >
+              {health?.ollama_online ? `En ligne (${health.ollama_model})` : "Moteur ATS local actif"}
             </span>
           </div>
         </div>
@@ -173,9 +215,11 @@ export function AgentControlPanel({
         </div>
 
         {activeTab === "logs" ? (
-          <div className="mt-3 h-56 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs space-y-1.5">
+          <div className="mt-3 h-64 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs space-y-1.5">
             {logs.length === 0 ? (
-              <p className="text-slate-500">Aucun log agent pour le moment.</p>
+              <p className="text-slate-500">
+                Aucun log pour l&apos;instant. Lancez une chasse en direct ou des candidatures spontanées pour démarrer.
+              </p>
             ) : (
               logs.map((entry) => {
                 const time = entry.created_at
@@ -219,7 +263,7 @@ export function AgentControlPanel({
               />
             </form>
 
-            <div className="h-44 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+            <div className="h-48 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
               <div className="flex flex-wrap gap-1.5">
                 {filteredCompanies.map((company) => (
                   <span

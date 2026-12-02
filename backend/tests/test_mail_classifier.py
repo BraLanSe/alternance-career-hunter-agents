@@ -112,7 +112,7 @@ def test_triggers_followup_required_after_14_days(tmp_path) -> None:
         db.refresh(stale_app)
 
         tracker = AgentMailTracker()
-        res = tracker.sync(db, incoming_emails=[], mode="demo")
+        res = tracker.sync(db, incoming_emails=[])
 
         db.refresh(stale_app)
         assert stale_app.id in res["followup_ids"]

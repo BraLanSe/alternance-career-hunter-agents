@@ -7,10 +7,12 @@ interface FilterBarProps {
   status: string;
   department: string;
   domain: string;
+  appType: string;
   search: string;
   onStatusChange: (val: string) => void;
   onDepartmentChange: (val: string) => void;
   onDomainChange: (val: string) => void;
+  onAppTypeChange: (val: string) => void;
   onSearchChange: (val: string) => void;
   onReset: () => void;
 }
@@ -29,15 +31,21 @@ export function FilterBar({
   status,
   department,
   domain,
+  appType,
   search,
   onStatusChange,
   onDepartmentChange,
   onDomainChange,
+  onAppTypeChange,
   onSearchChange,
   onReset,
 }: FilterBarProps) {
   const hasFilters =
-    status !== "ALL" || department !== "ALL" || domain !== "ALL" || search.trim() !== "";
+    status !== "ALL" ||
+    department !== "ALL" ||
+    domain !== "ALL" ||
+    appType !== "ALL" ||
+    search.trim() !== "";
 
   return (
     <section className="rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 space-y-3">
@@ -77,7 +85,7 @@ export function FilterBar({
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
@@ -88,6 +96,16 @@ export function FilterBar({
             className="w-full rounded-lg border border-slate-700/80 bg-slate-950/70 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
           />
         </div>
+
+        <select
+          value={appType}
+          onChange={(e) => onAppTypeChange(e.target.value)}
+          className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+        >
+          <option value="ALL">Tous types (Offres & Spontanées)</option>
+          <option value="OFFRE">Offres publiées uniquement</option>
+          <option value="SPONTANEE">Candidatures spontanées uniquement</option>
+        </select>
 
         <select
           value={department}

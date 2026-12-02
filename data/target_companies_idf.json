@@ -1,0 +1,252 @@
+[
+  {
+    "company": "EDF",
+    "sector": "Énergie / Smart Grids",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Énergie / Smart Grids", "Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.edf.fr/edf-recrute",
+    "ats_type": "workday",
+    "contact_hint": "Portail Carrières EDF (Candidature Spontanée Alternance)"
+  },
+  {
+    "company": "RTE (Réseau de Transport d'Électricité)",
+    "sector": "Énergie / Smart Grids",
+    "city": "La Défense",
+    "department_code": "92",
+    "domains": ["Énergie / Smart Grids", "Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.rte-france.com/nous-rejoindre",
+    "ats_type": "workday",
+    "contact_hint": "Portail Carrières RTE — Direction SI & Télécoms"
+  },
+  {
+    "company": "Enedis",
+    "sector": "Énergie / Smart Grids",
+    "city": "Courbevoie",
+    "department_code": "92",
+    "domains": ["Énergie / Smart Grids", "Data Engineering", "Cybersécurité", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://www.enedis.fr/recrutement",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Portail Recrutement Enedis Île-de-France"
+  },
+  {
+    "company": "Air Liquide",
+    "sector": "Industrie & Énergie",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering", "Énergie / Smart Grids"],
+    "spontaneous_url": "https://www.airliquide.com/fr/carrieres",
+    "ats_type": "workday",
+    "contact_hint": "Carrières Air Liquide — Digital & IT"
+  },
+  {
+    "company": "Thales",
+    "sector": "Défense & Aéronautique",
+    "city": "Élancourt",
+    "department_code": "78",
+    "domains": ["Cybersécurité", "Systèmes Embarqués", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://careers.thalesgroup.com/fr/fr",
+    "ats_type": "workday",
+    "contact_hint": "Thales Careers — Campus & Alternance IDF"
+  },
+  {
+    "company": "Safran",
+    "sector": "Défense & Aéronautique",
+    "city": "Massy",
+    "department_code": "91",
+    "domains": ["Systèmes Embarqués", "Cybersécurité", "Data Engineering", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://www.safran-group.com/fr/offres",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Safran Electronics & Defense / Group IT (IDF)"
+  },
+  {
+    "company": "Airbus",
+    "sector": "Défense & Aéronautique",
+    "city": "Élancourt",
+    "department_code": "78",
+    "domains": ["Cybersécurité", "Systèmes Embarqués", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://ag.wd3.myworkdayjobs.com/Airbus",
+    "ats_type": "workday",
+    "contact_hint": "Airbus Defence and Space — Site d'Élancourt (78)"
+  },
+  {
+    "company": "Dassault Systèmes",
+    "sector": "Tech Produit / Logiciel Industriel",
+    "city": "Vélizy-Villacoublay",
+    "department_code": "78",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.3ds.com/careers",
+    "ats_type": "workday",
+    "contact_hint": "Campus Vélizy — R&D & Cloud Operations"
+  },
+  {
+    "company": "RATP",
+    "sector": "Transport & Infrastructures",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Systèmes Embarqués", "Data Engineering"],
+    "spontaneous_url": "https://www.ratp.fr/groupe-ratp/carrieres",
+    "ats_type": "workday",
+    "contact_hint": "RATP — Direction des Systèmes d'Information & Télécoms"
+  },
+  {
+    "company": "SNCF",
+    "sector": "Transport & Infrastructures",
+    "city": "Saint-Denis",
+    "department_code": "93",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering", "Systèmes Embarqués"],
+    "spontaneous_url": "https://www.emploi.sncf.com",
+    "ats_type": "workday",
+    "contact_hint": "SNCF Réseau & e.SNCF Solutions (Saint-Denis 93)"
+  },
+  {
+    "company": "Aéroports de Paris (Groupe ADP)",
+    "sector": "Transport & Infrastructures",
+    "city": "Roissy-en-France",
+    "department_code": "95",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.parisaeroport.fr/groupe/carrieres",
+    "ats_type": "workday",
+    "contact_hint": "Groupe ADP — DSI & Cybersécurité OIV (Roissy / Orly)"
+  },
+  {
+    "company": "Société Générale",
+    "sector": "Banque & Finance",
+    "city": "La Défense",
+    "department_code": "92",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://careers.societegenerale.com",
+    "ats_type": "workday",
+    "contact_hint": "Société Générale — Global Technology Services (Val de Fontenay / La Défense)"
+  },
+  {
+    "company": "BNP Paribas",
+    "sector": "Banque & Finance",
+    "city": "Montreuil",
+    "department_code": "93",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://group.bnpparibas/emploi-carriere",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "BNP Paribas IT Group (Paris / Montreuil 93)"
+  },
+  {
+    "company": "Orange",
+    "sector": "Télécoms",
+    "city": "Issy-les-Moulineaux",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://orange.jobs/site/fr-home/",
+    "ats_type": "workday",
+    "contact_hint": "Orange Innovation & Infrastructures Réseaux (Châtillon / Issy 92)"
+  },
+  {
+    "company": "Bouygues Telecom",
+    "sector": "Télécoms",
+    "city": "Meudon",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.corporate.bouyguestelecom.fr/nous-rejoindre/",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Technopôle Bouygues Telecom — Meudon (92)"
+  },
+  {
+    "company": "LVMH",
+    "sector": "Luxe & Retail",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.lvmh.fr/talents/",
+    "ats_type": "workday",
+    "contact_hint": "LVMH Tech & Cyber — Siège Paris (75)"
+  },
+  {
+    "company": "L'Oréal",
+    "sector": "Luxe & Industrie",
+    "city": "Clichy",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://careers.loreal.com/fr_FR/jobs",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "L'Oréal Tech Accelerator — Clichy / Levallois (92)"
+  },
+  {
+    "company": "Schneider Electric",
+    "sector": "Énergie / Smart Grids",
+    "city": "Rueil-Malmaison",
+    "department_code": "92",
+    "domains": ["Énergie / Smart Grids", "Systèmes Embarqués", "Cybersécurité", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://careers.se.com",
+    "ats_type": "workday",
+    "contact_hint": "Schneider Electric Hive — Rueil-Malmaison (92)"
+  },
+  {
+    "company": "Valeo",
+    "sector": "Industrie & Mobilité",
+    "city": "Créteil",
+    "department_code": "94",
+    "domains": ["Systèmes Embarqués", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.valeo.com/fr/carrieres/",
+    "ats_type": "workday",
+    "contact_hint": "Valeo R&D — Créteil / Bobigny / Cergy (IDF)"
+  },
+  {
+    "company": "Stellantis",
+    "sector": "Industrie & Mobilité",
+    "city": "Poissy",
+    "department_code": "78",
+    "domains": ["Systèmes Embarqués", "Cybersécurité", "Data Engineering", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://careers.stellantis.com",
+    "ats_type": "workday",
+    "contact_hint": "Stellantis — Centre Technique de Vélizy / Poissy (78)"
+  },
+  {
+    "company": "Michelin",
+    "sector": "Industrie",
+    "city": "Boulogne-Billancourt",
+    "department_code": "92",
+    "domains": ["Data Engineering", "Cloud & Infrastructure Réseau", "Cybersécurité"],
+    "spontaneous_url": "https://jobs.michelin.fr",
+    "ats_type": "workday",
+    "contact_hint": "Michelin Connected Fleet & Digital (IDF)"
+  },
+  {
+    "company": "TotalEnergies",
+    "sector": "Énergie / Smart Grids",
+    "city": "Courbevoie",
+    "department_code": "92",
+    "domains": ["Énergie / Smart Grids", "Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://jobs.totalenergies.com",
+    "ats_type": "workday",
+    "contact_hint": "TotalEnergies Digital Factory — Paris / La Défense"
+  },
+  {
+    "company": "Engie",
+    "sector": "Énergie / Smart Grids",
+    "city": "La Garenne-Colombes",
+    "department_code": "92",
+    "domains": ["Énergie / Smart Grids", "Data Engineering", "Cybersécurité", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://jobs.engie.com",
+    "ats_type": "workday",
+    "contact_hint": "ENGIE Campus T1 / La Garenne-Colombes (92)"
+  },
+  {
+    "company": "Datadog",
+    "sector": "Tech Produit / Cloud",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://careers.datadoghq.com",
+    "ats_type": "greenhouse",
+    "contact_hint": "Datadog Paris R&D Center (75009)"
+  },
+  {
+    "company": "OVHcloud",
+    "sector": "Tech Produit / Cloud",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://careers.ovhcloud.com",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "OVHcloud Bureau de Paris (75)"
+  }
+]

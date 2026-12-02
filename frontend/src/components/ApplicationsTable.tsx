@@ -8,6 +8,9 @@ import {
   FileText,
   GraduationCap,
   MapPin,
+  Play,
+  Radar,
+  SendHorizontal,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -16,6 +19,10 @@ import { STATUS_META, type ApplicationItem } from "@/lib/api";
 interface ApplicationsTableProps {
   applications: ApplicationItem[];
   loading: boolean;
+  hasActiveFilters: boolean;
+  cvLoaded: boolean;
+  onRunHunt: () => void;
+  onRunSpontaneous: () => void;
   onOpenCv: (app: ApplicationItem) => void;
   onOpenCoach: (app: ApplicationItem) => void;
   onConfirmManual: (appId: number) => void;
@@ -35,6 +42,10 @@ function formatDate(iso: string | null): string {
 export function ApplicationsTable({
   applications,
   loading,
+  hasActiveFilters,
+  cvLoaded,
+  onRunHunt,
+  onRunSpontaneous,
   onOpenCv,
   onOpenCoach,
   onConfirmManual,
@@ -42,20 +53,59 @@ export function ApplicationsTable({
   if (loading) {
     return (
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-10 text-center text-sm text-slate-400">
-        Chargement des candidatures clients finaux Île-de-France...
+        Chargement des candidatures depuis applications.db...
       </div>
     );
   }
 
   if (applications.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-10 text-center">
-        <p className="text-sm font-medium text-slate-300">
-          Aucune candidature ne correspond aux filtres sélectionnés.
+      <div className="rounded-2xl border border-dashed border-slate-700/90 bg-slate-900/50 px-6 py-14 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-400">
+          <Radar className="h-6 w-6" />
+        </div>
+        <h3 className="mt-4 text-base font-semibold text-slate-100">
+          {hasActiveFilters
+            ? "Aucune candidature ne correspond à ces filtres"
+            : "Aucune candidature enregistrée — Mode Production Réelle"}
+        </h3>
+        <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-slate-400">
+          {hasActiveFilters
+            ? "Modifiez ou réinitialisez vos filtres pour afficher vos candidatures."
+            : "Votre base SQLite démarre propre et vide (zéro donnée fictive). Déposez votre vrai CV dans data/my_cv.pdf puis lancez une collecte en direct ou des candidatures spontanées auprès des grands groupes d'Île-de-France."}
         </p>
-        <p className="mt-1 text-xs text-slate-500">
-          Lancez un cycle <span className="text-blue-400 font-semibold">Run Scout + Applier</span> dans le panneau des agents.
-        </p>
+
+        {!hasActiveFilters && (
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onRunHunt}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-500 cursor-pointer transition"
+            >
+              <Play className="h-4 w-4" />
+              Lancer une chasse en direct (Offres IDF)
+            </button>
+            <button
+              type="button"
+              onClick={onRunSpontaneous}
+              className="inline-flex items-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 cursor-pointer transition"
+            >
+              <SendHorizontal className="h-4 w-4" />
+              Générer 5 candidatures spontanées IDF
+            </button>
+          </div>
+        )}
+
+        {!hasActiveFilters && (
+          <p className="mt-4 text-[11px] text-slate-500">
+            CV source :{" "}
+            <span className={cvLoaded ? "text-emerald-400 font-semibold" : "text-amber-300 font-semibold"}>
+              {cvLoaded
+                ? "data/my_cv.pdf chargé — contrôle anti-hallucination actif"
+                : "en attente de data/my_cv.pdf (ou data/my_cv.docx)"}
+            </span>
+          </p>
+        )}
       </div>
     );
   }
@@ -66,6 +116,7 @@ export function ApplicationsTable({
         <table className="min-w-full divide-y divide-slate-800/90 text-left text-sm">
           <thead className="bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
             <tr>
+              <th className="px-4 py-3.5 font-semibold">Type</th>
               <th className="px-4 py-3.5 font-semibold">Entreprise</th>
               <th className="px-4 py-3.5 font-semibold">Intitulé du poste & Domaine</th>
               <th className="px-4 py-3.5 font-semibold">Localisation (IDF)</th>
@@ -82,6 +133,7 @@ export function ApplicationsTable({
                 label: app.status,
                 badgeClass: "bg-slate-800 text-slate-300 border border-slate-700",
               };
+              const isSpontaneous = app.application_type === "SPONTANEE";
 
               return (
                 <tr
@@ -90,6 +142,24 @@ export function ApplicationsTable({
                     app.priority_alert ? "bg-emerald-950/20" : ""
                   }`}
                 >
+                  {/* Type (Offre vs Spontanée) */}
+                  <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        isSpontaneous
+                          ? "border border-fuchsia-500/40 bg-fuchsia-500/15 text-fuchsia-200"
+                          : "border border-cyan-500/35 bg-cyan-500/10 text-cyan-200"
+                      }`}
+                    >
+                      {isSpontaneous ? "Spontanée" : "Offre"}
+                    </span>
+                    {app.ats_match_score !== null && (
+                      <p className="mt-1 text-[10px] font-medium text-emerald-300/90">
+                        ATS {app.ats_match_score}% {app.fact_check_passed ? "✓" : ""}
+                      </p>
+                    )}
+                  </td>
+
                   {/* Entreprise + Badge Client Final */}
                   <td className="px-4 py-3.5 align-top">
                     <div className="flex items-start gap-2">
@@ -106,7 +176,7 @@ export function ApplicationsTable({
                   </td>
 
                   {/* Intitulé + Domaine */}
-                  <td className="px-4 py-3.5 align-top max-w-[270px]">
+                  <td className="px-4 py-3.5 align-top max-w-[260px]">
                     <p className="font-medium text-slate-100 leading-snug">{app.title}</p>
                     <span className="mt-1.5 inline-block rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
                       {app.domain}
@@ -157,7 +227,7 @@ export function ApplicationsTable({
                     {app.status === "ACTION_REQUIRED" && (
                       <div className="mt-1.5 space-y-1.5 max-w-[200px]">
                         <p className="text-[11px] text-amber-200/80 leading-tight">
-                          {app.action_required_reason || "Validation 2FA / compte requise"}
+                          {app.action_required_reason || "Validation manuelle requise"}
                         </p>
                         <button
                           type="button"
@@ -172,7 +242,7 @@ export function ApplicationsTable({
                   </td>
 
                   {/* Dernier email reçu */}
-                  <td className="px-4 py-3.5 align-top max-w-[250px]">
+                  <td className="px-4 py-3.5 align-top max-w-[240px]">
                     {app.last_email_summary ? (
                       <div className="space-y-0.5">
                         <p className="text-xs text-slate-200 leading-relaxed line-clamp-3">
@@ -198,22 +268,24 @@ export function ApplicationsTable({
                         <button
                           type="button"
                           onClick={() => onOpenCv(app)}
-                          title="Voir le CV PDF généré & la lettre de motivation"
+                          title="Voir le CV PDF ATS généré & la lettre de motivation"
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-blue-500/50 hover:bg-slate-800 cursor-pointer"
                         >
                           <FileText className="h-3.5 w-3.5 text-blue-400" />
                           CV
                         </button>
-                        <a
-                          href={app.offer_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Ouvrir l'offre originale"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:bg-slate-800"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5 text-cyan-400" />
-                          Offre
-                        </a>
+                        {app.offer_url && (
+                          <a
+                            href={app.offer_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={isSpontaneous ? "Ouvrir le portail carrières" : "Ouvrir l'offre originale"}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:bg-slate-800"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5 text-cyan-400" />
+                            {isSpontaneous ? "Portail" : "Offre"}
+                          </a>
+                        )}
                       </div>
                       <button
                         type="button"

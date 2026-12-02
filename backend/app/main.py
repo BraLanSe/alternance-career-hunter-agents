@@ -1,7 +1,9 @@
-"""FastAPI backend exposing multi-agent triggers, applications tracking, KPIs, CV PDF download, and ESN blacklist API."""
+"""FastAPI backend — 100% live production mode (empty database by default, zero mock seeding)."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,23 +17,31 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.graph import CareerHunterOrchestrator
-from app.config import IDF_DEPARTMENTS, TARGET_DOMAINS, get_settings
+from app.config import IDF_DEPARTMENTS, PROJECT_ROOT, TARGET_DOMAINS, get_settings
 from app.database import (
     Application,
     ApplicationStatus,
+    ApplicationType,
     get_db,
     get_recent_logs,
-    get_session_factory,
     init_db,
     log_agent_event,
 )
 from app.filters import AntiESNFilter
 from app.llm import LocalLLMClient
 from app.scheduler import start_scheduler, stop_scheduler
+from app.services.cv_parser import load_source_cv
 
 
-class RunAgentRequest(BaseModel):
-    mode: str | None = None
+class RunHuntRequest(BaseModel):
+    run_applier: bool = True
+
+
+class RunSpontaneousRequest(BaseModel):
+    max_companies: int = 5
+    company_names: list[str] | None = None
+    submit_via_playwright: bool = False
+    create_gmail_drafts: bool = True
 
 
 class BlacklistUpdateRequest(BaseModel):
@@ -48,27 +58,10 @@ class ManualConfirmRequest(BaseModel):
     note: str | None = None
 
 
-def _bootstrap_demo_data_if_empty() -> None:
-    """In demo mode, pre-populate an initial cycle if applications.db is completely empty so the dashboard is immediately alive."""
-    cfg = get_settings()
-    if cfg.app_mode.lower() != "demo":
-        return
-    factory = get_session_factory()
-    db = factory()
-    try:
-        existing = db.execute(select(Application).limit(1)).scalar_one_or_none()
-        if existing is None:
-            orchestrator = CareerHunterOrchestrator(cfg)
-            orchestrator.run_hunt_pipeline(db, mode="demo")
-            orchestrator.run_mail_sync_pipeline(db, mode="demo")
-    finally:
-        db.close()
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Strictly initializes schema only — NEVER seeds mock/demo data!
     init_db()
-    _bootstrap_demo_data_if_empty()
     start_scheduler()
     yield
     stop_scheduler()
@@ -76,9 +69,9 @@ async def lifespan(_app: FastAPI):
 
 settings = get_settings()
 app = FastAPI(
-    title="Alternance Career Hunter — Multi-Agent Platform",
-    description="Autonomous multi-agent system for engineering apprenticeships in Île-de-France (Zero ESN)",
-    version="1.0.0",
+    title="Alternance Career Hunter — Production Multi-Agent Platform",
+    description="100% live autonomous multi-agent system for engineering apprenticeships in Île-de-France (Zero ESN)",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -96,14 +89,42 @@ def health_check() -> dict[str, Any]:
     cfg = get_settings()
     llm = LocalLLMClient(cfg)
     orchestrator = CareerHunterOrchestrator(cfg)
+    source_cv = load_source_cv(cfg)
     return {
         "status": "ok",
         "mode": cfg.app_mode,
         "ollama_model": cfg.ollama_model,
         "ollama_online": llm.is_available(force_check=True),
         "gmail_configured": orchestrator.mail_tracker.has_gmail_credentials(),
+        "browser_session_ready": orchestrator.applier.has_persistent_session(),
+        "cv_loaded": source_cv is not None,
+        "cv_source_file": Path(source_cv.source_path).name if source_cv else None,
         "idf_departments": IDF_DEPARTMENTS,
         "target_domains": TARGET_DOMAINS,
+    }
+
+
+@app.get("/api/cv/status")
+def get_cv_status() -> dict[str, Any]:
+    """Inspect single-source-of-truth CV ingestion & verified anti-hallucination ground truth."""
+    cfg = get_settings()
+    parsed = load_source_cv(cfg)
+    if parsed is None:
+        return {
+            "loaded": False,
+            "expected_paths": ["data/my_cv.pdf", "data/my_cv.docx"],
+            "message": "Déposez votre vrai CV dans data/my_cv.pdf (ou data/my_cv.docx) — strictement ignoré par Git.",
+        }
+    return {
+        "loaded": True,
+        "source_file": Path(parsed.source_path).name,
+        "candidate_name": parsed.identity.get("full_name", ""),
+        "verified_companies_count": len(parsed.verified_companies),
+        "verified_schools_count": len(parsed.verified_schools),
+        "verified_technologies_count": len(parsed.verified_technologies),
+        "verified_technologies": sorted(parsed.verified_technologies),
+        "verified_companies": sorted(parsed.verified_companies),
+        "verified_diplomas": sorted(parsed.verified_diplomas),
     }
 
 
@@ -120,6 +141,9 @@ def get_kpis(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
     sent_apps = [a for a in apps if a.status in sent_statuses]
     total_sent = len(sent_apps)
+    spontaneous_count = sum(
+        1 for a in apps if a.application_type == ApplicationType.SPONTANEE.value
+    )
     interviews = sum(1 for a in apps if a.status == ApplicationStatus.ENTRETIEN_POSITIF.value)
     action_required = sum(1 for a in apps if a.status == ApplicationStatus.ACTION_REQUIRED.value)
     refusals = sum(1 for a in apps if a.status == ApplicationStatus.REFUS.value)
@@ -132,6 +156,7 @@ def get_kpis(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "total_applications": len(apps),
         "total_sent": total_sent,
+        "spontaneous_count": spontaneous_count,
         "positive_rate_pct": positive_rate,
         "interviews_count": interviews,
         "action_required_count": action_required,
@@ -146,6 +171,7 @@ def list_applications(
     status: str | None = Query(default=None),
     department: str | None = Query(default=None),
     domain: str | None = Query(default=None),
+    application_type: str | None = Query(default=None),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
@@ -156,8 +182,12 @@ def list_applications(
         stmt = stmt.where(Application.department_code == department)
     if domain and domain != "ALL":
         stmt = stmt.where(Application.domain == domain)
+    if application_type and application_type != "ALL":
+        stmt = stmt.where(Application.application_type == application_type)
 
-    rows = db.execute(stmt.order_by(Application.priority_alert.desc(), Application.id.desc())).scalars().all()
+    rows = db.execute(
+        stmt.order_by(Application.priority_alert.desc(), Application.id.desc())
+    ).scalars().all()
     if search:
         q = search.lower().strip()
         rows = [
@@ -183,10 +213,9 @@ def get_application(app_id: int, db: Session = Depends(get_db)) -> dict[str, Any
 def download_tailored_cv(app_id: int, db: Session = Depends(get_db)) -> FileResponse:
     row = db.get(Application, app_id)
     if not row or not row.cv_pdf_path:
-        raise HTTPException(status_code=404, detail="CV PDF non généré pour cette offre.")
+        raise HTTPException(status_code=404, detail="CV PDF non généré pour cette candidature.")
     pdf_path = Path(row.cv_pdf_path)
     if not pdf_path.exists():
-        # Regenerate on the fly if file was cleaned
         orchestrator = CareerHunterOrchestrator()
         orchestrator.tailor.tailor_application(db, row)
         pdf_path = Path(row.cv_pdf_path or "")
@@ -205,7 +234,6 @@ def confirm_manual_application(
     payload: ManualConfirmRequest | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Marks an ACTION_REQUIRED task as manually submitted by the user after 1-click browser validation."""
     row = db.get(Application, app_id)
     if not row:
         raise HTTPException(status_code=404, detail="Candidature introuvable.")
@@ -226,24 +254,37 @@ def confirm_manual_application(
 
 @app.post("/api/agents/hunt")
 def trigger_hunt_cycle(
-    payload: RunAgentRequest | None = None,
+    payload: RunHuntRequest | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     orchestrator = CareerHunterOrchestrator()
-    mode = payload.mode if payload else None
-    result = orchestrator.run_hunt_pipeline(db, mode=mode)
-    return {"ok": True, "pipeline": "Scout -> Tailor -> Applier", "result": result}
+    run_applier = payload.run_applier if payload is not None else True
+    result = orchestrator.run_hunt_pipeline(db, run_applier=run_applier)
+    return {"ok": True, "pipeline": "Live Scout -> ATS Tailor -> Persistent Applier", "result": result}
+
+
+@app.post("/api/agents/spontaneous")
+def trigger_spontaneous_outreach(
+    payload: RunSpontaneousRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    orchestrator = CareerHunterOrchestrator()
+    req = payload or RunSpontaneousRequest()
+    result = orchestrator.run_spontaneous_pipeline(
+        db,
+        max_companies=req.max_companies,
+        company_names=req.company_names,
+        submit_via_playwright=req.submit_via_playwright,
+        create_gmail_drafts=req.create_gmail_drafts,
+    )
+    return {"ok": True, "pipeline": "Agent_Spontaneous -> ATS Tailor", "result": result}
 
 
 @app.post("/api/agents/mail-sync")
-def trigger_mail_sync(
-    payload: RunAgentRequest | None = None,
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def trigger_mail_sync(db: Session = Depends(get_db)) -> dict[str, Any]:
     orchestrator = CareerHunterOrchestrator()
-    mode = payload.mode if payload else None
-    result = orchestrator.run_mail_sync_pipeline(db, mode=mode)
-    return {"ok": True, "pipeline": "MailTracker -> Coach", "result": result}
+    result = orchestrator.run_mail_sync_pipeline(db)
+    return {"ok": True, "pipeline": "Gmail OAuth2 MailTracker -> Coach", "result": result}
 
 
 @app.post("/api/agents/coach/{app_id}")
@@ -254,6 +295,35 @@ def trigger_coach_for_application(app_id: int, db: Session = Depends(get_db)) ->
     orchestrator = CareerHunterOrchestrator()
     prep = orchestrator.coach.generate_prep(db, row)
     return {"ok": True, "application_id": app_id, "interview_prep": prep}
+
+
+@app.post("/api/auth/browser-login")
+def launch_browser_login_session(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """
+    Open a visible local Chromium window backed by `./browser_profile/` so the user can manually
+    log into Google, LinkedIn, Welcome to the Jungle, and APEC once. Cookies stay strictly local.
+    """
+    script_path = PROJECT_ROOT / "scripts" / "login_session.py"
+    if not script_path.exists():
+        raise HTTPException(status_code=500, detail="Script scripts/login_session.py introuvable.")
+
+    subprocess.Popen([sys.executable, str(script_path)], cwd=str(PROJECT_ROOT))
+    log_agent_event(
+        db,
+        "Auth_Session",
+        "Fenêtre Chromium persistante (./browser_profile/) ouverte pour connexion manuelle Google / LinkedIn / WTTJ / APEC.",
+        level="INFO",
+    )
+    return {
+        "ok": True,
+        "message": "Navigateur Chromium ouvert. Connectez-vous à vos comptes puis fermez la fenêtre pour sauvegarder les cookies localement dans browser_profile/.",
+    }
+
+
+@app.get("/api/target-companies")
+def list_target_companies() -> list[dict[str, Any]]:
+    orchestrator = CareerHunterOrchestrator()
+    return orchestrator.spontaneous.load_target_companies()
 
 
 @app.get("/api/blacklist")
@@ -275,7 +345,7 @@ def update_blacklist(
     log_agent_event(
         db,
         "AntiESN_Config",
-        f"Liste noire ESN mise à jour ({len(updated['blacklisted_companies'])} entreprises bloquées, {len(updated['prestation_phrases'])} marqueurs de prestation).",
+        f"Liste noire ESN mise à jour ({len(updated['blacklisted_companies'])} entreprises bloquées).",
         level="INFO",
     )
     return updated

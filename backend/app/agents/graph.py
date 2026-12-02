@@ -1,4 +1,4 @@
-"""LangGraph multi-agent orchestrator wiring the 5 specialized agents together."""
+"""LangGraph multi-agent orchestrator wiring all specialized agents in live production mode."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from app.agents.applier import AgentApplier
 from app.agents.coach import AgentCoach
 from app.agents.mail_tracker import AgentMailTracker
-from app.agents.scout import AgentScout
+from app.agents.scout import AgentScout, RawJobOffer
+from app.agents.spontaneous import AgentSpontaneous
 from app.agents.state import HuntWorkflowState, MailSyncWorkflowState
 from app.agents.tailor import AgentTailor
 from app.config import Settings, get_settings
@@ -21,15 +22,16 @@ try:
     from langgraph.graph import END, START, StateGraph
 
     LANGGRAPH_AVAILABLE = True
-except ImportError:  # pragma: no cover - graceful fallback if langgraph is absent
+except ImportError:  # pragma: no cover
     LANGGRAPH_AVAILABLE = False
 
 
 class CareerHunterOrchestrator:
     """
-    Orchestrates two multi-agent LangGraph pipelines around applications.db:
-      1. Hunt Pipeline: Agent_Scout -> Agent_Tailor -> Agent_Applier
-      2. Mail Sync Pipeline: Agent_MailTracker -> Agent_Coach (triggered on ENTRETIEN_POSITIF)
+    Orchestrates the production multi-agent pipelines around applications.db:
+      1. Live Hunt Pipeline: Agent_Scout -> Agent_Tailor (ATS + fact_check_cv) -> Agent_Applier
+      2. Spontaneous Pipeline: Agent_Spontaneous (target_companies_idf.json -> ATS CV -> Portal/Gmail)
+      3. Mail Sync Pipeline: Agent_MailTracker (Gmail OAuth2) -> Agent_Coach (on ENTRETIEN_POSITIF)
     """
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -40,13 +42,24 @@ class CareerHunterOrchestrator:
         self.applier = AgentApplier(settings=self.settings)
         self.mail_tracker = AgentMailTracker(settings=self.settings, llm_client=self.llm)
         self.coach = AgentCoach(settings=self.settings, llm_client=self.llm)
+        self.spontaneous = AgentSpontaneous(
+            settings=self.settings,
+            llm_client=self.llm,
+            tailor=self.tailor,
+            applier=self.applier,
+            mail_tracker=self.mail_tracker,
+        )
 
-    def run_hunt_pipeline(self, db: Session, mode: str | None = None) -> dict[str, Any]:
-        """Run Agent_Scout -> Agent_Tailor -> Agent_Applier as a LangGraph StateGraph."""
-        effective_mode = mode or self.settings.app_mode
+    def run_hunt_pipeline(
+        self,
+        db: Session,
+        raw_offers: list[RawJobOffer] | None = None,
+        run_applier: bool = True,
+    ) -> dict[str, Any]:
+        """Run Agent_Scout (live) -> Agent_Tailor (ATS anti-hallucination) -> Agent_Applier."""
 
         def node_scout(state: HuntWorkflowState) -> HuntWorkflowState:
-            res = self.scout.run(db, mode=state.get("mode"))
+            res = self.scout.run(db, raw_offers=raw_offers)
             return {
                 **state,
                 "discovered_ids": res["discovered_ids"],
@@ -56,7 +69,6 @@ class CareerHunterOrchestrator:
             }
 
         def node_tailor(state: HuntWorkflowState) -> HuntWorkflowState:
-            # Tailor newly discovered applications AND any previously discovered untailored rows
             pending = db.execute(
                 select(Application).where(Application.status == ApplicationStatus.DISCOVERED.value)
             ).scalars().all()
@@ -69,13 +81,22 @@ class CareerHunterOrchestrator:
             return {**state, "tailored_ids": tailored_ids, "summary": summary}
 
         def node_applier(state: HuntWorkflowState) -> HuntWorkflowState:
+            if not run_applier:
+                summary = dict(state.get("summary") or {})
+                summary["applier"] = {
+                    "applied_auto_count": 0,
+                    "action_required_count": 0,
+                    "skipped": True,
+                }
+                return {**state, "applied_ids": [], "action_required_ids": [], "summary": summary}
+
             ready = db.execute(
                 select(Application).where(Application.status == ApplicationStatus.TAILORED.value)
             ).scalars().all()
             applied_ids: list[int] = []
             action_required_ids: list[int] = []
             for app in ready:
-                res = self.applier.apply(db, app, mode=state.get("mode"))
+                res = self.applier.apply(db, app)
                 if res["status"] == ApplicationStatus.POSTULE_AUTO.value:
                     applied_ids.append(app.id)
                 elif res["status"] == ApplicationStatus.ACTION_REQUIRED.value:
@@ -94,7 +115,7 @@ class CareerHunterOrchestrator:
                 "summary": summary,
             }
 
-        initial_state: HuntWorkflowState = {"mode": effective_mode, "errors": []}
+        initial_state: HuntWorkflowState = {"mode": "live", "errors": []}
 
         if LANGGRAPH_AVAILABLE:
             builder = StateGraph(HuntWorkflowState)
@@ -114,19 +135,31 @@ class CareerHunterOrchestrator:
 
         return dict(final_state.get("summary") or {})
 
+    def run_spontaneous_pipeline(
+        self,
+        db: Session,
+        max_companies: int = 5,
+        company_names: list[str] | None = None,
+        submit_via_playwright: bool = False,
+        create_gmail_drafts: bool = True,
+    ) -> dict[str, Any]:
+        return self.spontaneous.run(
+            db,
+            max_companies=max_companies,
+            company_names=company_names,
+            submit_via_playwright=submit_via_playwright,
+            create_gmail_drafts=create_gmail_drafts,
+        )
+
     def run_mail_sync_pipeline(
         self,
         db: Session,
         incoming_emails: list[dict[str, str]] | None = None,
-        mode: str | None = None,
     ) -> dict[str, Any]:
-        """Run Agent_MailTracker -> Agent_Coach (automatically triggered for ENTRETIEN_POSITIF)."""
-        effective_mode = mode or self.settings.app_mode
+        """Run Agent_MailTracker (Gmail OAuth2) -> Agent_Coach (triggered on ENTRETIEN_POSITIF)."""
 
         def node_mail_tracker(state: MailSyncWorkflowState) -> MailSyncWorkflowState:
-            res = self.mail_tracker.sync(
-                db, incoming_emails=incoming_emails, mode=state.get("mode")
-            )
+            res = self.mail_tracker.sync(db, incoming_emails=incoming_emails)
             return {
                 **state,
                 "emails_processed": res["emails_processed"],
@@ -138,7 +171,6 @@ class CareerHunterOrchestrator:
             }
 
         def node_coach(state: MailSyncWorkflowState) -> MailSyncWorkflowState:
-            # Generate interview prep for every ENTRETIEN_POSITIF application that doesn't have one yet
             positives = db.execute(
                 select(Application).where(
                     Application.status == ApplicationStatus.ENTRETIEN_POSITIF.value,
@@ -153,7 +185,7 @@ class CareerHunterOrchestrator:
             summary["coach"] = {"coached_count": len(coached_ids), "coached_ids": coached_ids}
             return {**state, "coached_ids": coached_ids, "summary": summary}
 
-        initial_state: MailSyncWorkflowState = {"mode": effective_mode, "errors": []}
+        initial_state: MailSyncWorkflowState = {"mode": "live", "errors": []}
 
         if LANGGRAPH_AVAILABLE:
             builder = StateGraph(MailSyncWorkflowState)

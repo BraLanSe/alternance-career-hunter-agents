@@ -1,9 +1,8 @@
-"""Central configuration and domain constants."""
+"""Central configuration and domain constants (100% live production mode by default)."""
 
 from __future__ import annotations
 
 import json
-import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -31,8 +30,6 @@ TARGET_DOMAINS: list[str] = [
     "Énergie / Smart Grids",
 ]
 
-# French statutory apprenticeship minimums (base SMIC ~1801.80 EUR brut/month, 2025-2026)
-# Plus typical large-enterprise collective agreement uplift (Metallurgie / Syntec / Banque / IEG)
 SMIC_MONTHLY_GROSS_EUR = 1802.0
 
 
@@ -43,21 +40,29 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_mode: str = "demo"  # "demo" | "live"
+    app_mode: str = "live"  # Production live mode by default — zero mock seeding!
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     database_path: str = str(PROJECT_ROOT / "applications.db")
+
+    # Single source of truth CV paths (gitignored)
+    my_cv_pdf_path: str = str(PROJECT_ROOT / "data" / "my_cv.pdf")
+    my_cv_docx_path: str = str(PROJECT_ROOT / "data" / "my_cv.docx")
     master_profile_path: str = str(PROJECT_ROOT / "data" / "master_profile.json")
     master_profile_fallback_path: str = str(PROJECT_ROOT / "data" / "master_profile.example.json")
+
     esn_blacklist_path: str = str(PROJECT_ROOT / "data" / "esn_blacklist.json")
+    target_companies_idf_path: str = str(PROJECT_ROOT / "data" / "target_companies_idf.json")
     output_dir: str = str(PROJECT_ROOT / "output")
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
-    ollama_timeout_seconds: int = 20
+    ollama_timeout_seconds: int = 25
 
+    # Local persistent Chromium profile (gitignored — stores user's authenticated cookies)
+    browser_profile_dir: str = str(PROJECT_ROOT / "browser_profile")
     playwright_headless: bool = True
     playwright_auto_submit: bool = False
 
@@ -86,17 +91,28 @@ def get_settings() -> Settings:
 
 
 def load_master_profile(settings: Settings | None = None) -> dict[str, Any]:
-    """Load local master_profile.json or gracefully fall back to master_profile.example.json."""
+    """
+    Load candidate profile using data/my_cv.pdf or data/my_cv.docx as the single source of truth.
+    Falls back to data/master_profile.json or anonymized master_profile.example.json only if no CV file exists.
+    """
+    from app.services.cv_parser import load_source_cv
+
     cfg = settings or get_settings()
+    parsed = load_source_cv(cfg)
+    if parsed is not None:
+        return parsed.to_profile_dict()
+
     primary = cfg.resolve_path(cfg.master_profile_path)
     fallback = cfg.resolve_path(cfg.master_profile_fallback_path)
     target = primary if primary.exists() else fallback
     if not target.exists():
         raise FileNotFoundError(
-            f"Neither master profile ({primary}) nor fallback ({fallback}) exists."
+            f"Aucun CV trouvé ({cfg.my_cv_pdf_path} / {cfg.my_cv_docx_path}) ni profil ({primary})."
         )
     with target.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+        data["_source_file"] = str(target)
+        return data
 
 
 def ensure_output_dir(settings: Settings | None = None) -> Path:

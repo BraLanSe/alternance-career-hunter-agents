@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -303,11 +304,38 @@ def launch_browser_login_session(db: Session = Depends(get_db)) -> dict[str, Any
     Open a visible local Chromium window backed by `./browser_profile/` so the user can manually
     log into Google, LinkedIn, Welcome to the Jungle, and APEC once. Cookies stay strictly local.
     """
-    script_path = PROJECT_ROOT / "scripts" / "login_session.py"
-    if not script_path.exists():
-        raise HTTPException(status_code=500, detail="Script scripts/login_session.py introuvable.")
+    is_docker_or_headless_linux = Path("/.dockerenv").exists() or (
+        sys.platform.startswith("linux")
+        and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    )
+    if is_docker_or_headless_linux:
+        host_cmd = "python scripts/login_session.py"
+        msg = (
+            "Le backend tourne dans un conteneur Docker (sans écran graphique). "
+            f"Exécutez `{host_cmd}` directement dans un terminal sur votre machine hôte (Windows/macOS/Linux) : "
+            "les cookies enregistrés dans `./browser_profile/` sont automatiquement partagés avec le conteneur Docker."
+        )
+        log_agent_event(db, "Auth_Session", msg, level="WARN")
+        return {
+            "ok": False,
+            "requires_host_command": True,
+            "command": host_cmd,
+            "message": msg,
+        }
 
-    subprocess.Popen([sys.executable, str(script_path)], cwd=str(PROJECT_ROOT))
+    candidates = [
+        PROJECT_ROOT / "scripts" / "login_session.py",
+        Path.cwd() / "scripts" / "login_session.py",
+        Path.cwd().parent / "scripts" / "login_session.py",
+    ]
+    script_path = next((p for p in candidates if p.exists()), None)
+    if script_path is None:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Script scripts/login_session.py introuvable (cherché dans {PROJECT_ROOT / 'scripts'}).",
+        )
+
+    subprocess.Popen([sys.executable, str(script_path)], cwd=str(script_path.parents[1]))
     log_agent_event(
         db,
         "Auth_Session",
@@ -316,6 +344,7 @@ def launch_browser_login_session(db: Session = Depends(get_db)) -> dict[str, Any
     )
     return {
         "ok": True,
+        "requires_host_command": False,
         "message": "Navigateur Chromium ouvert. Connectez-vous à vos comptes puis fermez la fenêtre pour sauvegarder les cookies localement dans browser_profile/.",
     }
 

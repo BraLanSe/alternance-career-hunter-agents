@@ -33,6 +33,7 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
     volumes:
       - ./data:/workspace/data
+      - ./scripts:/workspace/scripts:ro
       - ./output:/workspace/output
       - ./browser_profile:/workspace/browser_profile
       - ./applications.db:/workspace/applications.db

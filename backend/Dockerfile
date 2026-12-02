@@ -33,7 +33,8 @@ RUN pip install --no-cache-dir -r /workspace/backend/requirements.txt \
 
 COPY backend/ /workspace/backend/
 COPY data/ /workspace/data/
-RUN mkdir -p /workspace/output
+COPY scripts/ /workspace/scripts/
+RUN mkdir -p /workspace/output /workspace/browser_profile
 
 EXPOSE 8000
 

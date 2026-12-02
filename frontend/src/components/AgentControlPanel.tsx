@@ -101,7 +101,7 @@ export function AgentControlPanel({
               <SendHorizontal className={`h-4 w-4 ${busySpontaneous ? "animate-pulse" : ""}`} />
               {busySpontaneous
                 ? "Préparation candidatures spontanées..."
-                : "Candidatures Spontanées IDF (Grands Groupes)"}
+                : "Candidatures Spontanées IDF (Clients finaux, ETI & ESN)"}
             </button>
 
             <button

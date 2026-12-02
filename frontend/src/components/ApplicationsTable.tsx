@@ -198,16 +198,30 @@ export function ApplicationsTable({
                     )}
                   </td>
 
-                  {/* Entreprise + Badge Client Final */}
+                  {/* Entreprise + Badge Company Type réel (Client Final / ETI / ESN) */}
                   <td className="px-4 py-3.5 align-top">
                     <div className="flex items-start gap-2">
                       <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
                       <div>
                         <p className="font-semibold text-slate-100">{app.company}</p>
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                          <ShieldCheck className="h-3 w-3" />
-                          {app.company_badge || "Client Final / Grand Groupe"}
-                        </span>
+                        {(() => {
+                          const badge = app.company_badge || "Entreprise IT IDF";
+                          const isEsn = badge.toUpperCase().includes("ESN");
+                          const isEti = badge.toUpperCase().includes("ETI");
+                          const cls = isEsn
+                            ? "border-amber-500/35 bg-amber-500/10 text-amber-300"
+                            : isEti
+                              ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-300"
+                              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+                          return (
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${cls}`}
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              {badge}
+                            </span>
+                          );
+                        })()}
                         <p className="mt-0.5 text-[11px] text-slate-500">{app.sector}</p>
                       </div>
                     </div>

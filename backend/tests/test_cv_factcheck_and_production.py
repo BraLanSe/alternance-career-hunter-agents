@@ -422,3 +422,177 @@ def test_auto_send_emails_with_pdf_attachment_dedup_and_daily_cap(tmp_path) -> N
         assert len(sent_raw_payloads) == 2
     finally:
         db.close()
+
+
+def test_generated_pdf_contains_zero_internal_ats_metadata(tmp_path) -> None:
+    """Extract generated PDF text via pypdf and fail if ANY internal ATS/debug marker leaks onto the CV."""
+    from pypdf import PdfReader
+
+    from app.agents.tailor import AgentTailor
+    from app.database import ApplicationStatus
+
+    src_pdf = tmp_path / "my_cv.pdf"
+    _write_pdf_from_text(src_pdf, SAMPLE_ANONYMIZED_CV_TEXT)
+    db_path = tmp_path / "pdf_leak_test.db"
+    out_dir = tmp_path / "out_pdfs"
+
+    cfg = Settings(
+        app_mode="live",
+        database_path=str(db_path),
+        my_cv_pdf_path=str(src_pdf),
+        output_dir=str(out_dir),
+        ollama_base_url="http://127.0.0.1:19999",
+        enable_scheduler=False,
+    )
+    factory = init_db(db_path)
+    db = factory()
+    try:
+        app_row = Application(
+            external_id="spont-sncf-clean-check",
+            application_type=ApplicationType.SPONTANEE.value,
+            company="SNCF",
+            company_badge="Client Final / Grand Groupe",
+            sector="Transport & Infrastructures",
+            title="Candidature Spontanée — Alternant Ingénieur ESME Cloud & Infrastructure Réseau (3 ans, Sept. 2027)",
+            domain="Cloud & Infrastructure Réseau",
+            city="Saint-Denis",
+            department_code="93",
+            department_name="Seine-Saint-Denis",
+            offer_url="https://www.emploi.sncf.com",
+            description="Infrastructure réseau, Linux, Docker, Python, PowerShell, Active Directory.",
+            status=ApplicationStatus.DISCOVERED.value,
+        )
+        db.add(app_row)
+        db.commit()
+        db.refresh(app_row)
+
+        tailor = AgentTailor(settings=cfg)
+        result = tailor.tailor_application(db, app_row)
+
+        # Internal metrics MUST still be recorded in DB
+        assert result["ats_score"] >= 50
+        assert app_row.ats_match_score == result["ats_score"]
+        assert app_row.fact_check_passed is True
+
+        # Generated PDF text MUST contain ZERO internal ATS/debug strings
+        reader = PdfReader(result["cv_pdf_path"])
+        full_pdf_text = "\n".join((page.extract_text() or "") for page in reader.pages)
+        forbidden_markers = [
+            "Score ATS",
+            "Mots-clés ATS",
+            "Cible :",
+            "Candidature Spontanée",
+            "fact_check",
+            "SNCF",
+        ]
+        for marker in forbidden_markers:
+            assert marker not in full_pdf_text, (
+                f"Fuite de métadonnée interne '{marker}' détectée dans le PDF généré !"
+            )
+
+        # Clean human header MUST be present
+        assert "Alternant Ingénieur Cloud & Infrastructure Réseau" in full_pdf_text
+        assert "ESME" in full_pdf_text
+    finally:
+        db.close()
+
+
+def test_spontaneous_accepts_idf_esn_and_rejects_non_idf_while_scout_blocks_esn(tmp_path) -> None:
+    """
+    Verify:
+      1. Agent_Spontaneous accepts ESN companies in Île-de-France (75-95) with badge 'ESN'.
+      2. Agent_Spontaneous still strictly rejects non-Île-de-France companies (e.g. Lyon 69).
+      3. Agent_Scout continues to enforce strict Zero-ESN on classic published job offers.
+    """
+    from app.agents.scout import AgentScout, RawJobOffer
+
+    src_pdf = tmp_path / "my_cv.pdf"
+    _write_pdf_from_text(src_pdf, SAMPLE_ANONYMIZED_CV_TEXT)
+    db_path = tmp_path / "esn_split_policy.db"
+    out_dir = tmp_path / "out_pdfs"
+
+    cfg = Settings(
+        app_mode="live",
+        database_path=str(db_path),
+        my_cv_pdf_path=str(src_pdf),
+        output_dir=str(out_dir),
+        ollama_base_url="http://127.0.0.1:19999",
+        gmail_credentials_path=str(tmp_path / "no_creds.json"),
+        gmail_token_path=str(tmp_path / "no_token.json"),
+        enable_scheduler=False,
+    )
+    factory = init_db(db_path)
+    db = factory()
+    try:
+        orch = CareerHunterOrchestrator(settings=cfg)
+
+        # 1 & 2. Agent_Spontaneous accepts IDF ESNs and rejects non-IDF
+        spont_res = orch.spontaneous.run(
+            db=db,
+            max_companies=5,
+            custom_targets=[
+                {
+                    "company": "Capgemini",
+                    "company_type": "ESN",
+                    "sector": "ESN / Services Numériques",
+                    "city": "Issy-les-Moulineaux",
+                    "department_code": "92",
+                    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité"],
+                    "spontaneous_url": "https://www.capgemini.com/fr-fr/carrieres/",
+                    "ats_type": "smartrecruiters",
+                },
+                {
+                    "company": "Sopra Steria",
+                    "company_type": "ESN",
+                    "sector": "ESN / Cyber",
+                    "city": "Paris",
+                    "department_code": "75",
+                    "domains": ["Cybersécurité"],
+                    "spontaneous_url": "https://www.soprasteria.fr/carrieres",
+                    "ats_type": "smartrecruiters",
+                },
+                {
+                    "company": "LyonTech ESN",
+                    "company_type": "ESN",
+                    "sector": "ESN",
+                    "city": "Lyon",
+                    "department_code": "69",
+                    "domains": ["Cloud & Infrastructure Réseau"],
+                    "spontaneous_url": "https://example.com/lyontech",
+                    "ats_type": "generic",
+                },
+            ],
+            submit_via_playwright=False,
+            create_gmail_drafts=False,
+        )
+        assert spont_res["created_count"] == 2
+        assert len(spont_res["rejected_filters"]) == 1
+        assert spont_res["rejected_filters"][0]["company"] == "LyonTech ESN"
+
+        created_rows = db.query(Application).all()
+        assert {r.company for r in created_rows} == {"Capgemini", "Sopra Steria"}
+        assert all(r.company_badge == "ESN" for r in created_rows)
+
+        # 3. Agent_Scout MUST STILL block ESNs on classic published offers
+        scout = AgentScout(settings=cfg)
+        scout_res = scout.run(
+            db=db,
+            raw_offers=[
+                RawJobOffer(
+                    external_id="classic-capgemini-92",
+                    company="Capgemini",
+                    sector="ESN",
+                    title="Alternant Ingénieur Cybersécurité & Cloud (3 ans — Septembre 2027)",
+                    location="Issy-les-Moulineaux (92130)",
+                    description="Alternance 36 mois Linux, Python, Docker, Active Directory, PowerShell.",
+                    offer_url="https://example.com/capgemini-offer",
+                    source_portal="SmartRecruiters",
+                    ats_type="smartrecruiters",
+                )
+            ],
+        )
+        assert scout_res["accepted_new"] == 0
+        assert scout_res["rejected_count"] == 1
+        assert scout_res["rejected"][0]["filter"] == "ANTI_ESN"
+    finally:
+        db.close()

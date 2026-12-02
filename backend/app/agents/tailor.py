@@ -361,13 +361,13 @@ class AgentTailor:
         kw_str = ", ".join(verified_keywords[:6])
         if self.llm.is_available():
             prompt = (
-                "Reformule en 3 lignes maximum (français professionnel, optimisé ATS) le profil du candidat "
-                f"pour le poste « {application.title} » chez {application.company} ({application.domain}).\n"
+                "Reformule en 3 lignes maximum (français professionnel naturel, prêt pour l'en-tête d'un CV) le profil du candidat "
+                f"orienté vers le domaine {application.domain}.\n"
                 "Statut académique autorisé : Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique "
                 "et d'Électricité), recherche d'une alternance de 3 ans à la rentrée septembre 2027.\n"
-                "RÈGLE ANTI-HALLUCINATION ABSOLUE : utilise UNIQUEMENT les faits, diplômes, entreprises, dates et technologies "
-                "présents dans le CV source ci-dessous. N'invente AUCUNE technologie, AUCUNE certification, AUCUNE entreprise.\n\n"
-                f"Mots-clés vérifiés à valoriser : {kw_str}\n"
+                "RÈGLES ABSOLUES : 1) N'invente AUCUNE technologie, certification, date ou entreprise absente du CV source. "
+                "2) Ne mentionne JAMAIS de 'Score ATS', 'Mots-clés ATS', 'Cible :' ni le nom de l'entreprise visée.\n\n"
+                f"Mots-clés à intégrer naturellement : {kw_str}\n"
                 f"Résumé source : {src.summary}\n"
                 f"Technologies vérifiées : {', '.join(sorted(src.verified_technologies))}"
             )
@@ -382,11 +382,14 @@ class AgentTailor:
         base = src.summary or "Diplômé d'un BUT Informatique (Bac+3) orienté systèmes, réseaux, sécurité et automatisation."
         if kw_str:
             return (
-                f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité) — "
-                f"Alternance 3 ans (Rentrée Septembre 2027). {base} "
-                f"Candidat en {application.domain} chez {application.company}, mobilisant mes compétences vérifiées en {kw_str}."
+                f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité), "
+                f"à la recherche d'une alternance de 3 ans dès septembre 2027 en {application.domain}. "
+                f"{base} Compétences clés mobilisables : {kw_str}."
             )
-        return f"Étudiant en cycle ingénieur à l'ESME — Alternance 3 ans (Rentrée Septembre 2027). {base}"
+        return (
+            f"Étudiant en cycle ingénieur à l'ESME (École Spéciale de Mécanique et d'Électricité), "
+            f"à la recherche d'une alternance de 3 ans dès septembre 2027. {base}"
+        )
 
     def _build_cover_letter(
         self,
@@ -433,13 +436,21 @@ class AgentTailor:
             f"(contrat d'apprentissage de 3 ans, rentrée septembre 2027 en Île-de-France)."
         )
 
+        org_phrase = (
+            f"un acteur technologique et de conseil de référence tel que {application.company}"
+            if "ESN" in (application.company_badge or "").upper()
+            else f"une entreprise technologique de référence telle que {application.company}"
+            if "ETI" in (application.company_badge or "").upper()
+            else f"un grand groupe client final de référence tel que {application.company}"
+        )
+
         return (
             f"Madame, Monsieur,\n\n"
             f"{opening}\n\n"
             f"Diplômé d'un BUT Informatique (Bac+3), je m'appuie sur {exp_clause} "
             f"ainsi que sur mes réalisations concrètes en {kw_str}. Mon parcours m'a habitué aux environnements "
             f"critiques exigeant rigueur opérationnelle, sens du diagnostic et automatisation fiable.\n\n"
-            f"Rejoindre un client final de référence tel que {application.company} sur un cycle de 3 ans correspond "
+            f"Rejoindre {org_phrase} sur un cycle de 3 ans correspond "
             f"pleinement à mon projet d'ingénieur ESME en {application.domain}. Je suis à votre disposition pour un échange.\n\n"
             f"Cordialement,\n{full_name}"
         )
@@ -452,6 +463,14 @@ class AgentTailor:
         highlighted_keywords: list[str],
         ats_score: int,
     ) -> None:
+        """
+        Render a clean, human-authentic A4 PDF resume.
+        STRICT RULE: Never print internal ATS metadata ('Score ATS', 'Mots-clés ATS', 'Cible :',
+        'Candidature Spontanée', 'fact_check', or target company banners) inside the PDF.
+        `ats_score` and `highlighted_keywords` are kept strictly internal (DB + dashboard).
+        """
+        _ = (highlighted_keywords, ats_score)  # Kept internal only — never printed on recruiter PDF
+        full_name = cv_data.get("identity", {}).get("full_name", "Candidat")
         doc = SimpleDocTemplate(
             str(pdf_path),
             pagesize=A4,
@@ -459,14 +478,13 @@ class AgentTailor:
             rightMargin=14 * mm,
             topMargin=12 * mm,
             bottomMargin=12 * mm,
-            title=f"CV ATS - {cv_data.get('identity', {}).get('full_name', '')} - {application.company}",
+            title=f"CV - {full_name} - Alternant Ingenieur {application.domain}",
         )
 
         styles = getSampleStyleSheet()
         navy = colors.HexColor("#0F172A")
         accent = colors.HexColor("#1D4ED8")
         slate = colors.HexColor("#475569")
-        light_bg = colors.HexColor("#F1F5F9")
 
         name_style = ParagraphStyle(
             "Name", parent=styles["Heading1"], fontSize=17, leading=20, textColor=navy, spaceAfter=2
@@ -500,12 +518,12 @@ class AgentTailor:
         identity = cv_data.get("identity", {})
         story: list[Any] = []
 
-        # Header
-        story.append(Paragraph(escape(identity.get("full_name", "Candidat")), name_style))
+        # Clean, natural candidate header (zero internal debug/ATS metadata)
+        story.append(Paragraph(escape(full_name), name_style))
         story.append(
             Paragraph(
                 escape(
-                    f"Étudiant Cycle Ingénieur ESME — Alternance 3 ans (Rentrée Septembre 2027) | {application.domain}"
+                    f"Alternant Ingénieur {application.domain} — ESME (3 ans • Rentrée Sept. 2027)"
                 ),
                 subtitle_style,
             )
@@ -522,35 +540,7 @@ class AgentTailor:
             if p
         )
         story.append(Paragraph(escape(contact_line), contact_style))
-        story.append(HRFlowable(width="100%", thickness=1.2, color=accent, spaceAfter=5))
-
-        # ATS Keywords Banner (strictly verified skills)
-        banner_tbl = Table(
-            [
-                [
-                    Paragraph(
-                        f"<b>Cible :</b> {escape(application.title)} — <b>{escape(application.company)}</b> ({escape(application.city)} {escape(application.department_code)})<br/>"
-                        f"<b>Mots-clés ATS vérifiés :</b> {escape(' • '.join(highlighted_keywords))}  (Score ATS : {ats_score}%)",
-                        body_style,
-                    )
-                ]
-            ],
-            colWidths=[182 * mm],
-        )
-        banner_tbl.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), light_bg),
-                    ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                    ("TOPPADDING", (0, 0), (-1, -1), 4),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ]
-            )
-        )
-        story.append(banner_tbl)
-        story.append(Spacer(1, 4))
+        story.append(HRFlowable(width="100%", thickness=1.2, color=accent, spaceAfter=6))
 
         # Summary
         story.append(Paragraph("PROFIL", section_style))

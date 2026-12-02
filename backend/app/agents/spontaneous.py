@@ -1,15 +1,19 @@
 """
-Agent_Spontaneous: Targets configurable Île-de-France final-client enterprises (`data/target_companies_idf.json`)
-for ESME 3-year engineering apprenticeships (September 2027), generates an ATS-optimized fact-checked PDF CV,
-and sends autonomously via Gmail API (`AUTO_SEND_EMAILS=true`, with PDF attached, anti-duplicate & daily cap)
-or prepares Playwright portal submission / Gmail draft.
+Agent_Spontaneous: Targets ALL IT / digital companies in Île-de-France (`data/target_companies_idf.json`)
+— including Grands Groupes / Clients finaux, ETI / Tech, AND ESNs — for ESME 3-year engineering
+apprenticeships (September 2027).
+
+NOTE:
+- Geographic Île-de-France filter (75, 77, 78, 91, 92, 93, 94, 95) remains strictly enforced.
+- Anti-ESN filtering is intentionally NOT applied here (it applies strictly to `Agent_Scout`
+  for classic published job offers).
+- Preserves each company's real `company_type` badge (`Client Final / Grand Groupe`, `ETI / Tech`, `ESN`).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -51,7 +55,7 @@ def _pick_best_domain(company_domains: list[str], source_cv: ParsedCV) -> str:
 
 
 class AgentSpontaneous:
-    """Manages targeted spontaneous ESME 3-year engineering apprenticeship outreach to IDF final clients (Zero ESN)."""
+    """Manages targeted spontaneous ESME 3-year engineering apprenticeship outreach to ALL IT firms in IDF (ESN included)."""
 
     def __init__(
         self,
@@ -65,7 +69,8 @@ class AgentSpontaneous:
     ) -> None:
         self.settings = settings or get_settings()
         self.llm = llm_client or LocalLLMClient(self.settings)
-        self.anti_esn = anti_esn or AntiESNFilter(llm_client=self.llm, settings=self.settings)
+        # Kept only to infer `company_type` label if omitted in JSON — NEVER blocks ESNs on spontaneous outreach
+        self.anti_esn = anti_esn or AntiESNFilter(llm_client=None, use_llm=False, settings=self.settings)
         self.geo_filter = geo_filter or IDFGeoFilter()
         self.tailor = tailor or AgentTailor(settings=self.settings, llm_client=self.llm)
         self.applier = applier or AgentApplier(settings=self.settings)
@@ -86,24 +91,34 @@ class AgentSpontaneous:
             json.dump(companies, fh, indent=2, ensure_ascii=False)
         return companies
 
+    def _resolve_company_type(self, target: dict[str, Any]) -> str:
+        explicit = (target.get("company_type") or "").strip()
+        if explicit:
+            return explicit
+        esn_check = self.anti_esn.evaluate(
+            company=str(target.get("company") or ""),
+            title="",
+            description=str(target.get("sector") or ""),
+        )
+        if esn_check.is_esn:
+            return "ESN"
+        return esn_check.company_badge
+
     def run(
         self,
         db: Session,
         max_companies: int = 5,
         company_names: list[str] | None = None,
+        custom_targets: list[dict[str, Any]] | None = None,
         submit_via_playwright: bool = False,
         create_gmail_drafts: bool = True,
         gmail_service: Any | None = None,
     ) -> dict[str, Any]:
         """
-        Launch targeted spontaneous ESME 3-year applications for IDF final clients without an existing open offer.
-        - Enforces Zero-ESN + IDF + anti-duplicate guardrails.
-        - Generates an ATS-optimized, fact-checked PDF CV + personalized spontaneous pitch.
-        - When `AUTO_SEND_EMAILS=true` and `recruiting_email` is configured on target, sends real email
-          with PDF CV attached via Gmail API and sets `POSTULE_AUTO`.
+        Launch targeted spontaneous ESME 3-year applications for IT companies in Île-de-France
+        (Grands Groupes, ETI / Tech, AND ESNs). Strictly enforces IDF geography only.
         """
-        self.anti_esn.reload()
-        targets = self.load_target_companies()
+        targets = custom_targets if custom_targets is not None else self.load_target_companies()
         if company_names:
             wanted = {normalize_text(n) for n in company_names}
             targets = [t for t in targets if normalize_text(t.get("company", "")) in wanted]
@@ -115,7 +130,11 @@ class AgentSpontaneous:
         svc = (
             gmail_service
             if gmail_service is not None
-            else (self.mail_tracker._get_gmail_service() if (create_gmail_drafts or self.settings.auto_send_emails) else None)
+            else (
+                self.mail_tracker._get_gmail_service()
+                if (create_gmail_drafts or self.settings.auto_send_emails)
+                else None
+            )
         )
 
         created_ids: list[int] = []
@@ -126,7 +145,7 @@ class AgentSpontaneous:
         log_agent_event(
             db,
             "Agent_Spontaneous",
-            f"Analyse de {len(targets)} entreprise(s) cible(s) IDF (ESME Alternance 3 ans 2027, AUTO_SEND_EMAILS={self.settings.auto_send_emails}).",
+            f"Analyse de {len(targets)} entreprise(s) IT cible(s) IDF (clients finaux, ETI & ESN incluses — ESME Alternance 3 ans 2027).",
         )
 
         for target in targets:
@@ -142,34 +161,31 @@ class AgentSpontaneous:
                 skipped_existing.append(company)
                 continue
 
-            esn = self.anti_esn.evaluate(company=company, title="Candidature spontanée alternance ESME 3 ans")
-            if not esn.is_allowed:
-                rejected_filters.append({"company": company, "reason": esn.reason})
-                log_agent_event(
-                    db,
-                    "Agent_Spontaneous",
-                    f"[REJET ANTI-ESN] {company} ignorée ({esn.reason})",
-                    level="WARN",
-                )
-                continue
-
+            # Strict Île-de-France geographic check ONLY (ESNs are ALLOWED in spontaneous outreach!)
             dept_code = str(target.get("department_code") or "").strip()
             city = (target.get("city") or "").strip()
             geo = self.geo_filter.check(f"{city} ({dept_code})")
             if not geo.is_valid_idf:
                 rejected_filters.append({"company": company, "reason": geo.reason})
+                log_agent_event(
+                    db,
+                    "Agent_Spontaneous",
+                    f"[REJET GEO IDF] {company} ignorée ({geo.reason})",
+                    level="WARN",
+                )
                 continue
 
+            company_type = self._resolve_company_type(target)
             domains = list(target.get("domains") or ["Cloud & Infrastructure Réseau"])
             best_domain = _pick_best_domain(domains, source_cv)
-            sector = target.get("sector") or "Grand Groupe / Client Final"
+            sector = target.get("sector") or "Services Numériques & IT"
             monthly, annual, is_est, salary_note = estimate_alternance_salary("", sector=sector)
 
             ext_id = f"spont-{_slug(company)}-esme-2027"
             title = f"Candidature Spontanée — Alternant Ingénieur ESME {best_domain} (3 ans, Sept. 2027)"
             description = (
                 f"Candidature spontanée ciblée (Cycle Ingénieur ESME — Alternance 3 ans rentrée septembre 2027) "
-                f"auprès de {company} ({sector}) en Île-de-France ({city} {geo.department_code}). "
+                f"auprès de {company} ({company_type} — {sector}) en Île-de-France ({city} {geo.department_code}). "
                 f"Domaines prioritaires : {', '.join(domains)}."
             )
 
@@ -177,7 +193,7 @@ class AgentSpontaneous:
                 external_id=ext_id,
                 application_type=ApplicationType.SPONTANEE.value,
                 company=company,
-                company_badge=esn.company_badge,
+                company_badge=company_type,
                 sector=sector,
                 title=title,
                 domain=best_domain,
@@ -192,9 +208,9 @@ class AgentSpontaneous:
                 ats_type=target.get("ats_type") or "workday",
                 offer_url=target.get("spontaneous_url") or "",
                 description=description,
-                match_score=85,
+                match_score=85 if company_type != "ESN" else 80,
                 match_reason=(
-                    f"Cible prioritaire IDF ({esn.company_badge}) · Domaine aligné : {best_domain} · "
+                    f"Cible IT Île-de-France ({company_type}) · Domaine aligné : {best_domain} · "
                     f"Format ESME Alternance 3 ans (Rentrée Septembre 2027)"
                 ),
                 contract_duration="36 mois (3 ans)",
@@ -205,7 +221,7 @@ class AgentSpontaneous:
             db.commit()
             db.refresh(app_row)
 
-            # 1. Generate ATS-optimized, fact-checked PDF CV + personalized ESME spontaneous message
+            # 1. Generate clean recruiter-ready PDF CV (zero ATS debug text) + personalized ESME pitch
             self.tailor.tailor_application(db, app_row, source_cv=source_cv)
 
             subject = (
@@ -214,7 +230,7 @@ class AgentSpontaneous:
             )
             contact_email = (target.get("recruiting_email") or "").strip()
 
-            # 2. Real autonomous Gmail send (with PDF CV attached) if AUTO_SEND_EMAILS=true & email configured
+            # 2. Send real email via Gmail API if AUTO_SEND_EMAILS=true & recruiting_email set, else draft
             email_res = self.mail_tracker.send_application_email(
                 db=db,
                 application=app_row,
@@ -233,11 +249,11 @@ class AgentSpontaneous:
                 draft_id = email_res.get("draft_id")
                 app_row.status = ApplicationStatus.ACTION_REQUIRED.value
                 app_row.action_required_reason = (
-                    "Candidature spontanée ESME prête (CV ATS PDF + brouillon Gmail avec PJ) — "
-                    "renseignez `recruiting_email` dans target_companies_idf.json pour envoi auto Gmail ou ouvrez le portail."
+                    f"Dossier prêt ({company_type} — CV PDF propre + brouillon Gmail avec PJ) — "
+                    "renseignez une adresse contact dans la modale CV ou ouvrez le portail carrières."
                     if draft_id
-                    else "Candidature spontanée ESME prête (CV ATS PDF vérifié + message personnalisé) — "
-                    "ouvrez le portail carrières ou configurez recruiting_email + AUTO_SEND_EMAILS=true."
+                    else f"Dossier prêt ({company_type} — CV PDF propre + message ESME) — "
+                    "ouvrez le portail carrières ou envoyez par Gmail depuis le bouton CV."
                 )
                 db.commit()
                 db.refresh(app_row)

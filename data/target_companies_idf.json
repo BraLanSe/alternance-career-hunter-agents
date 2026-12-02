@@ -1,16 +1,18 @@
 [
   {
     "company": "EDF",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "Paris",
     "department_code": "75",
     "domains": ["Énergie / Smart Grids", "Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
     "spontaneous_url": "https://www.edf.fr/edf-recrute",
     "ats_type": "workday",
-    "contact_hint": "Portail Carrières EDF (Candidature Spontanée Alternance)"
+    "contact_hint": "Portail Carrières EDF (Alternance)"
   },
   {
     "company": "RTE (Réseau de Transport d'Électricité)",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "La Défense",
     "department_code": "92",
@@ -21,6 +23,7 @@
   },
   {
     "company": "Enedis",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "Courbevoie",
     "department_code": "92",
@@ -31,6 +34,7 @@
   },
   {
     "company": "Air Liquide",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Industrie & Énergie",
     "city": "Paris",
     "department_code": "75",
@@ -41,6 +45,7 @@
   },
   {
     "company": "Thales",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Défense & Aéronautique",
     "city": "Élancourt",
     "department_code": "78",
@@ -51,6 +56,7 @@
   },
   {
     "company": "Safran",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Défense & Aéronautique",
     "city": "Massy",
     "department_code": "91",
@@ -61,6 +67,7 @@
   },
   {
     "company": "Airbus",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Défense & Aéronautique",
     "city": "Élancourt",
     "department_code": "78",
@@ -71,6 +78,7 @@
   },
   {
     "company": "Dassault Systèmes",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Tech Produit / Logiciel Industriel",
     "city": "Vélizy-Villacoublay",
     "department_code": "78",
@@ -81,16 +89,18 @@
   },
   {
     "company": "RATP",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Transport & Infrastructures",
     "city": "Paris",
     "department_code": "75",
     "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Systèmes Embarqués", "Data Engineering"],
     "spontaneous_url": "https://www.ratp.fr/groupe-ratp/carrieres",
     "ats_type": "workday",
-    "contact_hint": "RATP — Direction des Systèmes d'Information & Télécoms"
+    "contact_hint": "RATP — Direction SI & Télécoms"
   },
   {
     "company": "SNCF",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Transport & Infrastructures",
     "city": "Saint-Denis",
     "department_code": "93",
@@ -101,26 +111,29 @@
   },
   {
     "company": "Aéroports de Paris (Groupe ADP)",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Transport & Infrastructures",
     "city": "Roissy-en-France",
     "department_code": "95",
     "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
     "spontaneous_url": "https://www.parisaeroport.fr/groupe/carrieres",
     "ats_type": "workday",
-    "contact_hint": "Groupe ADP — DSI & Cybersécurité OIV (Roissy / Orly)"
+    "contact_hint": "Groupe ADP — DSI & Cybersécurité OIV"
   },
   {
     "company": "Société Générale",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Banque & Finance",
     "city": "La Défense",
     "department_code": "92",
     "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
     "spontaneous_url": "https://careers.societegenerale.com",
     "ats_type": "workday",
-    "contact_hint": "Société Générale — Global Technology Services (Val de Fontenay / La Défense)"
+    "contact_hint": "Société Générale — Global Technology Services"
   },
   {
     "company": "BNP Paribas",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Banque & Finance",
     "city": "Montreuil",
     "department_code": "93",
@@ -131,16 +144,18 @@
   },
   {
     "company": "Orange",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Télécoms",
     "city": "Issy-les-Moulineaux",
     "department_code": "92",
     "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
     "spontaneous_url": "https://orange.jobs/site/fr-home/",
     "ats_type": "workday",
-    "contact_hint": "Orange Innovation & Infrastructures Réseaux (Châtillon / Issy 92)"
+    "contact_hint": "Orange Innovation & Infrastructures Réseaux"
   },
   {
     "company": "Bouygues Telecom",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Télécoms",
     "city": "Meudon",
     "department_code": "92",
@@ -151,6 +166,7 @@
   },
   {
     "company": "LVMH",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Luxe & Retail",
     "city": "Paris",
     "department_code": "75",
@@ -161,6 +177,7 @@
   },
   {
     "company": "L'Oréal",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Luxe & Industrie",
     "city": "Clichy",
     "department_code": "92",
@@ -171,6 +188,7 @@
   },
   {
     "company": "Schneider Electric",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "Rueil-Malmaison",
     "department_code": "92",
@@ -181,6 +199,7 @@
   },
   {
     "company": "Valeo",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Industrie & Mobilité",
     "city": "Créteil",
     "department_code": "94",
@@ -191,6 +210,7 @@
   },
   {
     "company": "Stellantis",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Industrie & Mobilité",
     "city": "Poissy",
     "department_code": "78",
@@ -201,6 +221,7 @@
   },
   {
     "company": "Michelin",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Industrie",
     "city": "Boulogne-Billancourt",
     "department_code": "92",
@@ -211,6 +232,7 @@
   },
   {
     "company": "TotalEnergies",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "Courbevoie",
     "department_code": "92",
@@ -221,6 +243,7 @@
   },
   {
     "company": "Engie",
+    "company_type": "Client Final / Grand Groupe",
     "sector": "Énergie / Smart Grids",
     "city": "La Garenne-Colombes",
     "department_code": "92",
@@ -231,6 +254,7 @@
   },
   {
     "company": "Datadog",
+    "company_type": "ETI / Tech",
     "sector": "Tech Produit / Cloud",
     "city": "Paris",
     "department_code": "75",
@@ -241,6 +265,7 @@
   },
   {
     "company": "OVHcloud",
+    "company_type": "ETI / Tech",
     "sector": "Tech Produit / Cloud",
     "city": "Paris",
     "department_code": "75",
@@ -248,5 +273,192 @@
     "spontaneous_url": "https://careers.ovhcloud.com",
     "ats_type": "smartrecruiters",
     "contact_hint": "OVHcloud Bureau de Paris (75)"
+  },
+  {
+    "company": "Scaleway",
+    "company_type": "ETI / Tech",
+    "sector": "Cloud Souverain / Infrastructure",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://careers.scaleway.com",
+    "ats_type": "lever",
+    "contact_hint": "Scaleway — Siège Paris (75008)"
+  },
+  {
+    "company": "Doctolib",
+    "company_type": "ETI / Tech",
+    "sector": "Santé Tech Produit",
+    "city": "Levallois-Perret",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://about.doctolib.fr/carriere/",
+    "ats_type": "greenhouse",
+    "contact_hint": "Doctolib Tech Campus — Levallois-Perret (92)"
+  },
+  {
+    "company": "Ledger",
+    "company_type": "ETI / Tech",
+    "sector": "Cybersécurité & Hardware",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cybersécurité", "Systèmes Embarqués", "Cloud & Infrastructure Réseau"],
+    "spontaneous_url": "https://www.ledger.com/careers",
+    "ats_type": "greenhouse",
+    "contact_hint": "Ledger — Siège Paris (75002)"
+  },
+  {
+    "company": "Mistral AI",
+    "company_type": "ETI / Tech",
+    "sector": "IA & Infrastructure",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Data Engineering", "Cybersécurité"],
+    "spontaneous_url": "https://jobs.lever.co/mistral",
+    "ats_type": "lever",
+    "contact_hint": "Mistral AI — Paris (75)"
+  },
+  {
+    "company": "Capgemini",
+    "company_type": "ESN",
+    "sector": "ESN / Services Numériques & Cloud",
+    "city": "Issy-les-Moulineaux",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering", "Systèmes Embarqués"],
+    "spontaneous_url": "https://www.capgemini.com/fr-fr/carrieres/",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Capgemini France — Campus Issy-les-Moulineaux (92)"
+  },
+  {
+    "company": "Sopra Steria",
+    "company_type": "ESN",
+    "sector": "ESN / Services Numériques & Cyber",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.soprasteria.fr/carrieres",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Sopra Steria — Paris / La Défense"
+  },
+  {
+    "company": "Alten",
+    "company_type": "ESN",
+    "sector": "ESN / Ingénierie & IT",
+    "city": "Boulogne-Billancourt",
+    "department_code": "92",
+    "domains": ["Systèmes Embarqués", "Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.alten.fr/carrieres/",
+    "ats_type": "workday",
+    "contact_hint": "ALTEN Siège — Boulogne-Billancourt (92)"
+  },
+  {
+    "company": "Devoteam",
+    "company_type": "ESN",
+    "sector": "ESN / Cloud & Cybersécurité",
+    "city": "Levallois-Perret",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.devoteam.com/fr/carrieres/",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Devoteam — Levallois-Perret (92)"
+  },
+  {
+    "company": "Wavestone",
+    "company_type": "ESN",
+    "sector": "ESN / Conseil Cyber & SI",
+    "city": "La Défense",
+    "department_code": "92",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.wavestone.com/fr/carrieres/",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Wavestone — Tour Franklin La Défense (92)"
+  },
+  {
+    "company": "Accenture",
+    "company_type": "ESN",
+    "sector": "ESN / Conseil Tech & Cloud",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.accenture.com/fr-fr/careers",
+    "ats_type": "workday",
+    "contact_hint": "Accenture France — Paris (75013)"
+  },
+  {
+    "company": "CGI",
+    "company_type": "ESN",
+    "sector": "ESN / Services Numériques",
+    "city": "Courbevoie",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.cgi.com/france/fr-fr/carrieres",
+    "ats_type": "workday",
+    "contact_hint": "CGI France — Tour CB16 La Défense (92)"
+  },
+  {
+    "company": "Eviden / Atos",
+    "company_type": "ESN",
+    "sector": "ESN / Cybersécurité & Cloud Souverain",
+    "city": "Bezons",
+    "department_code": "95",
+    "domains": ["Cybersécurité", "Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://jobs.eviden.com/",
+    "ats_type": "workday",
+    "contact_hint": "Eviden / Atos — Campus River Ouest Bezons (95)"
+  },
+  {
+    "company": "Inetum",
+    "company_type": "ESN",
+    "sector": "ESN / Infrastructure & Digital",
+    "city": "Saint-Ouen",
+    "department_code": "93",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.inetum.com/fr/carrieres",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Inetum — Siège Saint-Ouen (93)"
+  },
+  {
+    "company": "Aubay",
+    "company_type": "ESN",
+    "sector": "ESN / Services Numériques",
+    "city": "Boulogne-Billancourt",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.aubay.com/carrieres/",
+    "ats_type": "generic",
+    "contact_hint": "Aubay — Boulogne-Billancourt (92)"
+  },
+  {
+    "company": "Onepoint",
+    "company_type": "ESN",
+    "sector": "ESN / Transformation & Architecture IT",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Cybersécurité", "Data Engineering"],
+    "spontaneous_url": "https://www.groupeonepoint.com/fr/nous-rejoindre/",
+    "ats_type": "smartrecruiters",
+    "contact_hint": "Onepoint — Paris (75016)"
+  },
+  {
+    "company": "Octo Technology",
+    "company_type": "ESN",
+    "sector": "ESN / Architecture Cloud & Data",
+    "city": "Paris",
+    "department_code": "75",
+    "domains": ["Cloud & Infrastructure Réseau", "Data Engineering", "Cybersécurité"],
+    "spontaneous_url": "https://www.octo.com/nous-rejoindre",
+    "ats_type": "greenhouse",
+    "contact_hint": "OCTO Technology — Paris (75008)"
+  },
+  {
+    "company": "Sfeir",
+    "company_type": "ESN",
+    "sector": "ESN / Développement & Cloud",
+    "city": "Neuilly-sur-Seine",
+    "department_code": "92",
+    "domains": ["Cloud & Infrastructure Réseau", "Data Engineering"],
+    "spontaneous_url": "https://www.sfeir.com/carrieres/",
+    "ats_type": "wttj",
+    "contact_hint": "SFEIR — Neuilly-sur-Seine (92)"
   }
 ]
